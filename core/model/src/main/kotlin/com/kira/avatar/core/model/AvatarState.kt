@@ -10,6 +10,7 @@ data class ScreenBounds(
     val maxX: Float = 0.92f,
     val minY: Float = 0.15f,
     val maxY: Float = 0.95f,
+    val edgeDismissThreshold: Float = 0.06f,
 ) {
     init {
         require(minX in 0f..1f && maxX in 0f..1f && minX <= maxX) {
@@ -17,6 +18,9 @@ data class ScreenBounds(
         }
         require(minY in 0f..1f && maxY in 0f..1f && minY <= maxY) {
             "Invalid vertical bounds: [$minY, $maxY]."
+        }
+        require(edgeDismissThreshold in 0f..0.25f) {
+            "Invalid edgeDismissThreshold: $edgeDismissThreshold."
         }
     }
 
@@ -29,12 +33,23 @@ data class ScreenBounds(
      * Clamps a normalized Y coordinate to `[minY, maxY]`.
      */
     fun clampY(y: Float): Float = y.coerceIn(minY, maxY)
+
+    /**
+     * Returns the lateral [Direction] if [normalizedX] crosses the outer edge-dismiss zone,
+     * or `null` if the position remains within the active screen area.
+     */
+    fun detectDismissEdge(normalizedX: Float): Direction? = when {
+        normalizedX <= edgeDismissThreshold -> Direction.LEFT
+        normalizedX >= 1f - edgeDismissThreshold -> Direction.RIGHT
+        else -> null
+    }
 }
 
 /**
  * Domain physics and state-machine snapshot for the avatar.
  *
- * All positional coordinates are normalized (`0.0f..1.0f`) relative to the display dimensions,
+ * All positional coordinates are normalized (`0.0f..1.0f` while on screen; outside `0.0f..1.0f`
+ * while sliding off-screen during edge dismissal) relative to the display dimensions,
  * keeping the domain layer independent of pixel density and screen resolution.
  */
 data class AvatarPhysicsState(
@@ -46,6 +61,7 @@ data class AvatarPhysicsState(
     val elapsedInBehaviorMs: Long = 0L,
     val targetDurationMs: Long = 3_000L,
     val visibilityMode: VisibilityMode = VisibilityMode.VISIBLE,
+    val hiddenEdgeSide: Direction? = null,
     val isDragging: Boolean = false,
 ) {
     init {

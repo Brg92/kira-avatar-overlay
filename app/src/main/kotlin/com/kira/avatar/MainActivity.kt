@@ -65,6 +65,7 @@ private fun KiraSetupPlaceholderScreen(avatarRenderer: AvatarRenderer) {
             avatarRenderer.Render(
                 renderState = AvatarRenderState(),
                 onInteraction = {},
+                modifier = Modifier,
             )
         }
     }

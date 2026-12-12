@@ -15,15 +15,36 @@ import com.kira.avatar.core.model.AvatarRenderState
 interface AvatarRenderer {
 
     /**
-     * Renders the avatar according to [renderState] and dispatches user gestures via [onInteraction].
+     * Renders the avatar according to [renderState] and dispatches local tap interactions via
+     * [onInteraction].
      *
-     * Implementations must anchor the visual representation at bottom-center so that Kira's paws
-     * align consistently with the overlay window bounds.
+     * Screen-space drag tracking and pixel-to-normalized coordinate conversion are handled by the
+     * overlay window container via [modifier] so movement physics remain completely agnostic to 2D
+     * or 3D rendering technology. Implementations must anchor the visual representation at
+     * bottom-center so that Kira's paws align consistently with the overlay window bounds.
      */
     @Composable
     fun Render(
         renderState: AvatarRenderState,
         onInteraction: (AvatarInteraction) -> Unit,
-        modifier: Modifier = Modifier,
+        modifier: Modifier,
+    )
+}
+
+/**
+ * Convenience overload invoking [AvatarRenderer.Render] with the default [Modifier].
+ *
+ * Defined as a top-level static overload rather than an interface default parameter to avoid
+ * AGP 8.7 ABI-jar stripping of `ComposeDefaultImpls` across modules (b/165812010).
+ */
+@Composable
+fun AvatarRenderer.Render(
+    renderState: AvatarRenderState,
+    onInteraction: (AvatarInteraction) -> Unit,
+) {
+    Render(
+        renderState = renderState,
+        onInteraction = onInteraction,
+        modifier = Modifier,
     )
 }

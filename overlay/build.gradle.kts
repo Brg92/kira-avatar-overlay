@@ -29,10 +29,12 @@ android {
 }
 
 dependencies {
-    api(project(":core:model"))
-    api(project(":core:common"))
-    api(project(":domain:behavior"))
-    api(project(":rendering:api"))
+    api(libs.kotlinx.coroutines.core)
+
+    implementation(project(":core:model"))
+    implementation(project(":core:common"))
+    implementation(project(":domain:behavior"))
+    implementation(project(":rendering:api"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

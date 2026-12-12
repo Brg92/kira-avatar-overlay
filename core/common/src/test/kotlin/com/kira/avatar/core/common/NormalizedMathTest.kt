@@ -19,4 +19,14 @@ class NormalizedMathTest {
         assertThat(NormalizedMath.toNormalized(500f, 1000)).isEqualTo(0.5f)
         assertThat(NormalizedMath.toPixels(0.5f, 1000)).isEqualTo(500)
     }
+
+    @Test
+    fun systemClock_returnsNonNegativeMonotonicTime() {
+        val clock = SystemClock()
+        val first = clock.monotonicTimeMs()
+        val second = clock.monotonicTimeMs()
+
+        assertThat(first).isAtLeast(0L)
+        assertThat(second).isAtLeast(first)
+    }
 }

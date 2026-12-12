@@ -2,16 +2,16 @@ package com.kira.avatar.rendering.photoreal2d
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,45 +46,23 @@ class PhotoReal2DRenderer @Inject constructor() : AvatarRenderer {
             return
         }
 
+        val currentOnInteraction by rememberUpdatedState(onInteraction)
         val mirrorScaleX = if (renderState.facingDirection == NATIVE_SPRITE_DIRECTION) 1f else -1f
 
         Box(
-            modifier = modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = { onInteraction(AvatarInteraction.SingleTap) },
-                        onDoubleTap = { onInteraction(AvatarInteraction.DoubleTap) },
-                    )
-                }
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragStart = { onInteraction(AvatarInteraction.DragStart) },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            onInteraction(
-                                AvatarInteraction.DragMove(
-                                    deltaXNormalized = dragAmount.x,
-                                    deltaYNormalized = dragAmount.y,
-                                ),
-                            )
-                        },
-                        onDragEnd = {
-                            onInteraction(
-                                AvatarInteraction.DragEnd(
-                                    releasedXNormalized = 0f,
-                                    releasedYNormalized = 0f,
-                                ),
-                            )
-                        },
-                    )
-                },
+            modifier = modifier,
             contentAlignment = Alignment.BottomCenter,
         ) {
             // Placeholder visual representation (replaced by WebP frame playback in Milestone 3).
+            // Touch input is attached strictly to the avatar footprint to preserve pass-through.
             Box(
                 modifier = Modifier
-                    .graphicsLayer { scaleX = mirrorScaleX }
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { currentOnInteraction(AvatarInteraction.SingleTap) },
+                            onDoubleTap = { currentOnInteraction(AvatarInteraction.DoubleTap) },
+                        )
+                    }
                     .background(
                         color = Color(0xCC2B2D42),
                         shape = RoundedCornerShape(16.dp),
@@ -98,6 +76,13 @@ class PhotoReal2DRenderer @Inject constructor() : AvatarRenderer {
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    // Only the directional sprite indicator is mirrored so debug labels stay readable.
+                    Text(
+                        text = "🐾 ➜",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.graphicsLayer { scaleX = mirrorScaleX },
+                    )
                     Text(
                         text = "Kira",
                         color = Color.White,

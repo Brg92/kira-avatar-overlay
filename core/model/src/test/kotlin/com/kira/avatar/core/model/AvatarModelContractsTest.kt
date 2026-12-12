@@ -41,4 +41,15 @@ class AvatarModelContractsTest {
             AvatarRenderState(widthFraction = 0.50f)
         }
     }
+
+    @Test
+    fun screenBounds_detectsLateralDismissEdgesCorrectly() {
+        val bounds = ScreenBounds(edgeDismissThreshold = 0.06f)
+
+        assertThat(bounds.detectDismissEdge(0.06f)).isEqualTo(Direction.LEFT)
+        assertThat(bounds.detectDismissEdge(-0.10f)).isEqualTo(Direction.LEFT)
+        assertThat(bounds.detectDismissEdge(0.50f)).isNull()
+        assertThat(bounds.detectDismissEdge(0.94f)).isEqualTo(Direction.RIGHT)
+        assertThat(bounds.detectDismissEdge(1.10f)).isEqualTo(Direction.RIGHT)
+    }
 }

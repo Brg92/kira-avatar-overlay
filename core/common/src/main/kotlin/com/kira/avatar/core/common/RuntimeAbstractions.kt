@@ -25,18 +25,23 @@ class DefaultDispatcherProvider : DispatcherProvider {
  * Abstract monotonic/wall clock for deterministic time calculations in domain engines and tests.
  */
 interface Clock {
-    /** Returns elapsed monotonic time in milliseconds. */
-    fun elapsedRealtimeMs(): Long
+    /** Returns non-negative monotonic time in milliseconds for elapsed delta calculations. */
+    fun monotonicTimeMs(): Long
 
     /** Returns current wall-clock time in milliseconds since Unix epoch. */
     fun currentTimeMillis(): Long
 }
 
 /**
- * Production [Clock] implementation backed by JVM system timers.
+ * Pure-JVM [Clock] implementation backed by [System.nanoTime] relative to instantiation time.
+ *
+ * On Android, prefer binding an implementation backed by `android.os.SystemClock.elapsedRealtime()`
+ * so monotonic deltas also account for CPU deep-sleep intervals.
  */
 class SystemClock : Clock {
-    override fun elapsedRealtimeMs(): Long = System.nanoTime() / 1_000_000L
+    private val originNanoTime: Long = System.nanoTime()
+
+    override fun monotonicTimeMs(): Long = (System.nanoTime() - originNanoTime) / 1_000_000L
 
     override fun currentTimeMillis(): Long = System.currentTimeMillis()
 }
