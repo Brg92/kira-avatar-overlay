@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kira_overlay_channel_name">Kira Avatar Overlay</string>
+    <string name="kira_overlay_channel_description">Keeps Kira active on top of your screen with quick show/hide controls.</string>
+    <string name="kira_notification_title_visible">Kira is on screen</string>
+    <string name="kira_notification_title_hidden">Kira is tucked at the edge</string>
+    <string name="kira_notification_text_visible">Drag Kira to an edge to hide her anytime.</string>
+    <string name="kira_notification_text_hidden">Tap Recall Kira to bring her back on screen.</string>
+    <string name="kira_action_recall">Recall Kira</string>
+    <string name="kira_action_hide">Hide Kira</string>
+    <string name="kira_action_stop">Stop</string>
+</resources>

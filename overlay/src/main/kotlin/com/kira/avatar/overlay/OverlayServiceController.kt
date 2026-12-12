@@ -14,4 +14,5 @@ interface OverlayServiceController {
     fun startOverlay()
     fun stopOverlay()
     fun recallAvatar()
+    fun hideAvatar()
 }
