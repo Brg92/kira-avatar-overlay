@@ -32,6 +32,9 @@ sealed interface AvatarInteraction {
 
     /** User requested to recall Kira from off-edge hidden state. */
     data object Recall : AvatarInteraction
+
+    /** User requested to hide Kira at the nearest lateral edge (e.g., via notification toggle). */
+    data object HideAtEdge : AvatarInteraction
 }
 
 /**
