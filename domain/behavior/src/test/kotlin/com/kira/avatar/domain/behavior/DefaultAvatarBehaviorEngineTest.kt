@@ -85,4 +85,85 @@ class DefaultAvatarBehaviorEngineTest {
         assertThat(engine.uiState.value.render.widthFraction)
             .isEqualTo(AvatarRenderState.MAX_WIDTH_FRACTION)
     }
+
+    @Test
+    fun doubleTap_triggersTapReactionAndReturnsToIdle() = runTest {
+        val engine = DefaultAvatarBehaviorEngine(scope = backgroundScope)
+
+        engine.onInteraction(AvatarInteraction.DoubleTap)
+        assertThat(engine.uiState.value.render.actionId).isEqualTo(BehaviorId.TAP_REACTION)
+
+        advanceTimeBy(DefaultAvatarBehaviorEngine.TAP_REACTION_DURATION_MS)
+        runCurrent()
+
+        assertThat(engine.uiState.value.render.actionId).isEqualTo(BehaviorId.IDLE)
+    }
+
+    @Test
+    fun dragStart_cancelsPendingTapReactionReset() = runTest {
+        val engine = DefaultAvatarBehaviorEngine(scope = backgroundScope)
+
+        engine.onInteraction(AvatarInteraction.SingleTap)
+        advanceTimeBy(DefaultAvatarBehaviorEngine.TAP_REACTION_DURATION_MS / 2)
+        runCurrent()
+
+        engine.onInteraction(AvatarInteraction.DragStart)
+        advanceTimeBy(DefaultAvatarBehaviorEngine.TAP_REACTION_DURATION_MS)
+        runCurrent()
+
+        val state = engine.uiState.value
+        assertThat(state.physics.isDragging).isTrue()
+        assertThat(state.render.actionId).isEqualTo(BehaviorId.DRAGGED)
+    }
+
+    @Test
+    fun hideAtEdge_tucksToNearestEdgeAndIgnoresLateDragEnd() = runTest {
+        val engine = DefaultAvatarBehaviorEngine(scope = backgroundScope)
+
+        // Move right of center (> 0.5f), then trigger external HideAtEdge mid-drag.
+        engine.onInteraction(AvatarInteraction.DragStart)
+        engine.onInteraction(AvatarInteraction.DragMove(deltaXNormalized = 0.20f, deltaYNormalized = 0f))
+        engine.onInteraction(AvatarInteraction.HideAtEdge)
+
+        val hiddenRight = engine.uiState.value
+        assertThat(hiddenRight.physics.visibilityMode).isEqualTo(VisibilityMode.HIDDEN_EDGE)
+        assertThat(hiddenRight.physics.hiddenEdgeSide).isEqualTo(Direction.RIGHT)
+        assertThat(hiddenRight.physics.isDragging).isFalse()
+
+        // Simulate late onDragCancel -> DragEnd firing with stale mid-screen coordinates.
+        engine.onInteraction(
+            AvatarInteraction.DragEnd(
+                releasedXNormalized = 0.70f,
+                releasedYNormalized = 0.85f,
+            ),
+        )
+        assertThat(engine.uiState.value.physics.visibilityMode).isEqualTo(VisibilityMode.HIDDEN_EDGE)
+
+        // DragStart while hidden must also be ignored.
+        engine.onInteraction(AvatarInteraction.DragStart)
+        assertThat(engine.uiState.value.physics.isDragging).isFalse()
+        assertThat(engine.uiState.value.physics.visibilityMode).isEqualTo(VisibilityMode.HIDDEN_EDGE)
+    }
+
+    @Test
+    fun updateScreenBounds_clampsVisibleAvatar_butPreservesHiddenAndDragging() = runTest {
+        val initialBounds = ScreenBounds(minX = 0.08f, maxX = 0.92f)
+        val tighterBounds = ScreenBounds(minX = 0.20f, maxX = 0.80f)
+        val engine = DefaultAvatarBehaviorEngine(scope = backgroundScope, initialBounds = initialBounds)
+
+        // Move avatar near left margin and release so it rests at x = 0.10f.
+        engine.onInteraction(AvatarInteraction.DragStart)
+        engine.onInteraction(AvatarInteraction.DragEnd(releasedXNormalized = 0.10f, releasedYNormalized = 0.85f))
+        assertThat(engine.uiState.value.physics.normalizedX).isWithin(0.0001f).of(0.10f)
+
+        // Tightening bounds clamps visible idle avatar to 0.20f.
+        engine.updateScreenBounds(tighterBounds)
+        assertThat(engine.uiState.value.physics.normalizedX).isWithin(0.0001f).of(0.20f)
+
+        // While dragging, bounds updates do not snap the avatar under the user's finger.
+        engine.onInteraction(AvatarInteraction.DragStart)
+        engine.onInteraction(AvatarInteraction.DragMove(deltaXNormalized = -0.10f, deltaYNormalized = 0f))
+        engine.updateScreenBounds(ScreenBounds(minX = 0.25f, maxX = 0.75f))
+        assertThat(engine.uiState.value.physics.normalizedX).isWithin(0.0001f).of(0.10f)
+    }
 }

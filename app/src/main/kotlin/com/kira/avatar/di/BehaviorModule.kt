@@ -1,6 +1,5 @@
 package com.kira.avatar.di
 
-import com.kira.avatar.core.common.DispatcherProvider
 import com.kira.avatar.domain.behavior.AvatarBehaviorEngine
 import com.kira.avatar.domain.behavior.DefaultAvatarBehaviorEngine
 import dagger.Module
@@ -8,7 +7,6 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import javax.inject.Singleton
 
 /**
@@ -21,8 +19,8 @@ object BehaviorModule {
     @Provides
     @Singleton
     fun provideAvatarBehaviorEngine(
-        dispatcherProvider: DispatcherProvider,
+        @ApplicationScope applicationScope: CoroutineScope,
     ): AvatarBehaviorEngine = DefaultAvatarBehaviorEngine(
-        scope = CoroutineScope(SupervisorJob() + dispatcherProvider.default),
+        scope = applicationScope,
     )
 }

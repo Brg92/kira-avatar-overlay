@@ -2,6 +2,7 @@ package com.kira.avatar.overlay.service
 
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.kira.avatar.core.common.DispatcherProvider
 import com.kira.avatar.core.model.AvatarInteraction
@@ -45,6 +46,12 @@ class OverlayServiceControllerImpl @Inject constructor(
         )
 
     override fun startOverlay() {
+        if (!Settings.canDrawOverlays(context)) return
+        if (!_isRunning.value &&
+            behaviorEngine.uiState.value.render.visibilityMode == VisibilityMode.HIDDEN_EDGE
+        ) {
+            behaviorEngine.onInteraction(AvatarInteraction.Recall)
+        }
         val intent = Intent(context, KiraOverlayService::class.java)
         ContextCompat.startForegroundService(context, intent)
     }

@@ -7,10 +7,17 @@ import com.kira.avatar.data.AvatarPreferencesRepository
 import com.kira.avatar.domain.behavior.AvatarBehaviorEngine
 import com.kira.avatar.overlay.OverlayServiceController
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -35,26 +42,42 @@ class MainViewModel @Inject constructor(
 
     private val overlayPermissionGranted = MutableStateFlow(false)
     private val notificationPermissionGranted = MutableStateFlow(true)
+    private val pendingWidthPersistence = MutableSharedFlow<Float>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    init {
+        @OptIn(FlowPreview::class)
+        viewModelScope.launch {
+            pendingWidthPersistence
+                .debounce(WIDTH_PERSIST_DEBOUNCE_MS)
+                .collectLatest { fraction ->
+                    preferencesRepository.setWidthFraction(fraction)
+                }
+        }
+    }
 
     val uiState: StateFlow<MainUiState> = combine(
         overlayPermissionGranted,
         notificationPermissionGranted,
         overlayController.isRunning,
         overlayController.isHiddenAtEdge,
-        preferencesRepository.preferences,
-    ) { hasOverlay, hasNotification, isRunning, isHidden, prefs ->
-        behaviorEngine.updateWidthFraction(prefs.widthFraction)
+        behaviorEngine.uiState.map { it.render.widthFraction }.distinctUntilChanged(),
+    ) { hasOverlay, hasNotification, isRunning, isHidden, widthFraction ->
         MainUiState(
             hasOverlayPermission = hasOverlay,
             hasNotificationPermission = hasNotification,
             isOverlayRunning = isRunning,
             isHiddenAtEdge = isHidden,
-            widthFraction = prefs.widthFraction,
+            widthFraction = widthFraction,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = MainUiState(),
+        initialValue = MainUiState(
+            widthFraction = behaviorEngine.uiState.value.render.widthFraction,
+        ),
     )
 
     fun refreshPermissions(
@@ -67,16 +90,10 @@ class MainViewModel @Inject constructor(
 
     fun startOverlay() {
         if (!overlayPermissionGranted.value) return
-        viewModelScope.launch {
-            preferencesRepository.setOverlayEnabled(true)
-        }
         overlayController.startOverlay()
     }
 
     fun stopOverlay() {
-        viewModelScope.launch {
-            preferencesRepository.setOverlayEnabled(false)
-        }
         overlayController.stopOverlay()
     }
 
@@ -90,8 +107,17 @@ class MainViewModel @Inject constructor(
 
     fun updateWidthFraction(widthFraction: Float) {
         behaviorEngine.updateWidthFraction(widthFraction)
+        pendingWidthPersistence.tryEmit(behaviorEngine.uiState.value.render.widthFraction)
+    }
+
+    fun commitWidthFraction() {
+        val current = behaviorEngine.uiState.value.render.widthFraction
         viewModelScope.launch {
-            preferencesRepository.setWidthFraction(widthFraction)
+            preferencesRepository.setWidthFraction(current)
         }
+    }
+
+    private companion object {
+        const val WIDTH_PERSIST_DEBOUNCE_MS = 250L
     }
 }

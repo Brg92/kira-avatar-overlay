@@ -24,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -54,11 +55,6 @@ class KiraOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        if (!Settings.canDrawOverlays(this)) {
-            stopSelf()
-            return
-        }
-
         ensureNotificationChannel()
         val initialHidden = behaviorEngine.uiState.value.render.visibilityMode == VisibilityMode.HIDDEN_EDGE
         ServiceCompat.startForeground(
@@ -72,6 +68,12 @@ class KiraOverlayService : Service() {
             },
         )
 
+        if (!Settings.canDrawOverlays(this)) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+
         serviceController.setRunning(true)
         windowController.attach()
 
@@ -81,6 +83,7 @@ class KiraOverlayService : Service() {
             behaviorEngine.uiState
                 .map { it.render.visibilityMode == VisibilityMode.HIDDEN_EDGE }
                 .distinctUntilChanged()
+                .drop(1)
                 .collect { isHidden ->
                     val manager = getSystemService(NotificationManager::class.java)
                     manager?.notify(NOTIFICATION_ID, buildNotification(isHiddenAtEdge = isHidden))
@@ -119,7 +122,6 @@ class KiraOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun ensureNotificationChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(
             CHANNEL_ID,

@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
                     onRecallAvatar = viewModel::recallAvatar,
                     onHideAvatar = viewModel::hideAvatar,
                     onWidthFractionChange = viewModel::updateWidthFraction,
+                    onWidthFractionChangeFinished = viewModel::commitWidthFraction,
                 )
             }
         }
@@ -126,6 +127,7 @@ private fun KiraControlScreen(
     onRecallAvatar: () -> Unit,
     onHideAvatar: () -> Unit,
     onWidthFractionChange: (Float) -> Unit,
+    onWidthFractionChangeFinished: () -> Unit,
 ) {
     Scaffold { innerPadding ->
         Column(
@@ -159,6 +161,7 @@ private fun KiraControlScreen(
                 onRecallAvatar = onRecallAvatar,
                 onHideAvatar = onHideAvatar,
                 onWidthFractionChange = onWidthFractionChange,
+                onWidthFractionChangeFinished = onWidthFractionChangeFinished,
             )
         }
     }
@@ -244,6 +247,7 @@ private fun OverlayControlsCard(
     onRecallAvatar: () -> Unit,
     onHideAvatar: () -> Unit,
     onWidthFractionChange: (Float) -> Unit,
+    onWidthFractionChangeFinished: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -318,6 +322,7 @@ private fun OverlayControlsCard(
             Slider(
                 value = uiState.widthFraction,
                 onValueChange = onWidthFractionChange,
+                onValueChangeFinished = onWidthFractionChangeFinished,
                 valueRange = AvatarRenderState.MIN_WIDTH_FRACTION..AvatarRenderState.MAX_WIDTH_FRACTION,
             )
         }

@@ -4,8 +4,10 @@ import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.util.DisplayMetrics
+import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -14,7 +16,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,8 +58,23 @@ class OverlayWindowController @Inject constructor(
     private val dispatcherProvider: DispatcherProvider,
 ) {
 
+    private val overlayContext: Context by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val displayManager = context.getSystemService(DisplayManager::class.java)
+            val defaultDisplay = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+            if (defaultDisplay != null) {
+                context.createDisplayContext(defaultDisplay)
+                    .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+            } else {
+                context
+            }
+        } else {
+            context
+        }
+    }
+
     private val windowManager: WindowManager by lazy {
-        context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        overlayContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     }
 
     private var composeView: ComposeView? = null
@@ -64,8 +83,8 @@ class OverlayWindowController @Inject constructor(
     private var observationScope: CoroutineScope? = null
     private var stateJob: Job? = null
 
-    private var displayWidthPx: Int = 0
-    private var displayHeightPx: Int = 0
+    private var displayWidthPx: Int by mutableIntStateOf(0)
+    private var displayHeightPx: Int by mutableIntStateOf(0)
     private var measuredSize: IntSize = IntSize.Zero
 
     private val configurationCallbacks = object : ComponentCallbacks {
@@ -81,7 +100,7 @@ class OverlayWindowController @Inject constructor(
         if (composeView != null) return
 
         refreshDisplayMetrics()
-        context.registerComponentCallbacks(configurationCallbacks)
+        overlayContext.registerComponentCallbacks(configurationCallbacks)
 
         val owner = OverlayLifecycleOwner().also {
             it.onCreate()
@@ -90,6 +109,7 @@ class OverlayWindowController @Inject constructor(
         }
         lifecycleOwner = owner
 
+        val initialPhysics = behaviorEngine.uiState.value.physics
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -99,10 +119,17 @@ class OverlayWindowController @Inject constructor(
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
+            x = NormalizedMath.toPixels(initialPhysics.normalizedX, displayWidthPx)
+            y = NormalizedMath.toPixels(initialPhysics.normalizedY, displayHeightPx)
         }
         layoutParams = params
 
-        val view = ComposeView(context).apply {
+        val view = ComposeView(overlayContext).apply {
+            visibility = if (initialPhysics.visibilityMode == VisibilityMode.HIDDEN_EDGE) {
+                View.GONE
+            } else {
+                View.VISIBLE
+            }
             owner.attachTo(this)
             setContent {
                 val uiState by behaviorEngine.uiState.collectAsState()
@@ -193,8 +220,14 @@ class OverlayWindowController @Inject constructor(
 
         val scope = CoroutineScope(SupervisorJob() + dispatcherProvider.main)
         observationScope = scope
+        var lastWidthFraction = behaviorEngine.uiState.value.render.widthFraction
         stateJob = scope.launch {
             behaviorEngine.uiState.collectLatest { uiState ->
+                val widthFraction = uiState.render.widthFraction
+                if (widthFraction != lastWidthFraction) {
+                    lastWidthFraction = widthFraction
+                    syncScreenBounds(widthFraction)
+                }
                 applyWindowLayout(uiState.physics)
             }
         }
@@ -221,7 +254,7 @@ class OverlayWindowController @Inject constructor(
         layoutParams = null
         measuredSize = IntSize.Zero
 
-        runCatching { context.unregisterComponentCallbacks(configurationCallbacks) }
+        runCatching { overlayContext.unregisterComponentCallbacks(configurationCallbacks) }
     }
 
     private fun refreshDisplayMetrics() {
@@ -237,14 +270,19 @@ class OverlayWindowController @Inject constructor(
             displayHeightPx = metrics.heightPixels
         }
 
-        val halfAvatarWidthFraction =
-            (behaviorEngine.uiState.value.render.widthFraction / 2f).coerceIn(0.05f, 0.25f)
+        syncScreenBounds(behaviorEngine.uiState.value.render.widthFraction)
+    }
+
+    private fun syncScreenBounds(widthFraction: Float) {
+        val horizontalMargin =
+            (widthFraction / 2f).coerceIn(MIN_HORIZONTAL_BOUND, MAX_HORIZONTAL_BOUND)
         behaviorEngine.updateScreenBounds(
             ScreenBounds(
-                minX = halfAvatarWidthFraction,
-                maxX = 1f - halfAvatarWidthFraction,
-                minY = 0.15f,
-                maxY = 0.95f,
+                minX = horizontalMargin,
+                maxX = 1f - horizontalMargin,
+                minY = MIN_VERTICAL_BOUND,
+                maxY = MAX_VERTICAL_BOUND,
+                edgeDismissThreshold = EDGE_DISMISS_THRESHOLD,
             ),
         )
     }
@@ -276,5 +314,13 @@ class OverlayWindowController @Inject constructor(
                 windowManager.updateViewLayout(view, params)
             }
         }
+    }
+
+    private companion object {
+        const val EDGE_DISMISS_THRESHOLD = 0.06f
+        const val MIN_HORIZONTAL_BOUND = 0.08f
+        const val MAX_HORIZONTAL_BOUND = 0.25f
+        const val MIN_VERTICAL_BOUND = 0.15f
+        const val MAX_VERTICAL_BOUND = 0.95f
     }
 }

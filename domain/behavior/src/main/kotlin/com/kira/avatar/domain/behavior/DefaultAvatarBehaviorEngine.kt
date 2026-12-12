@@ -136,9 +136,13 @@ class DefaultAvatarBehaviorEngine(
     }
 
     private fun handleDragStart() {
-        reactionResetJob?.cancel()
         _uiState.update { state ->
-            val nextPhysics = state.physics.copy(
+            val physics = state.physics
+            if (physics.visibilityMode == VisibilityMode.HIDDEN_EDGE) {
+                return@update state
+            }
+            reactionResetJob?.cancel()
+            val nextPhysics = physics.copy(
                 activeBehavior = BehaviorId.DRAGGED,
                 isDragging = true,
                 velocityX = 0f,
@@ -178,6 +182,7 @@ class DefaultAvatarBehaviorEngine(
     private fun handleDragEnd(releasedX: Float, releasedY: Float) {
         _uiState.update { state ->
             val physics = state.physics
+            if (!physics.isDragging) return@update state
             val effectiveX = if (releasedX.isFinite()) releasedX else physics.normalizedX
             val effectiveY = if (releasedY.isFinite()) releasedY else physics.normalizedY
             val dismissEdge = screenBounds.detectDismissEdge(effectiveX)
