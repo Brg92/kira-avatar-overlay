@@ -38,8 +38,9 @@ class AvatarModelContractsTest {
             AvatarRenderState(widthFraction = 0.05f)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            AvatarRenderState(widthFraction = 0.50f)
+            AvatarRenderState(widthFraction = 0.60f)
         }
+        assertThat(AvatarRenderState(widthFraction = 0.50f).widthFraction).isEqualTo(0.50f)
     }
 
     @Test

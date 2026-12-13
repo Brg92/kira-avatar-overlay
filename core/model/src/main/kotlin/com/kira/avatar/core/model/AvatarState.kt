@@ -109,6 +109,6 @@ data class AvatarRenderState(
     companion object {
         const val MIN_WIDTH_FRACTION = 0.12f
         const val DEFAULT_WIDTH_FRACTION = 0.18f
-        const val MAX_WIDTH_FRACTION = 0.30f
+        const val MAX_WIDTH_FRACTION = 0.50f
     }
 }
