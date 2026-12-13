@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +46,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -153,13 +156,17 @@ class OverlayWindowController @Inject constructor(
         }
         val composeContent = ComposeView(overlayContext).apply {
             setContent {
-                val uiState by behaviorEngine.uiState.collectAsState()
+                val renderStateFlow = remember(behaviorEngine) {
+                    behaviorEngine.uiState.map { it.render }.distinctUntilChanged()
+                }
+                val renderState by renderStateFlow.collectAsState(
+                    initial = behaviorEngine.uiState.value.render,
+                )
                 val latestWidthPx by rememberUpdatedState(displayWidthPx)
                 val latestHeightPx by rememberUpdatedState(displayHeightPx)
-                val latestPhysics by rememberUpdatedState(uiState.physics)
 
                 val avatarWidthDp = with(LocalDensity.current) {
-                    (latestWidthPx * uiState.render.widthFraction).coerceAtLeast(1f).toDp()
+                    (latestWidthPx * renderState.widthFraction).coerceAtLeast(1f).toDp()
                 }
 
                 Box(
@@ -168,7 +175,7 @@ class OverlayWindowController @Inject constructor(
                         .onSizeChanged { size ->
                             if (size != measuredSize) {
                                 measuredSize = size
-                                applyWindowLayout(latestPhysics)
+                                applyWindowLayout(behaviorEngine.uiState.value.physics)
                             }
                         }
                         .pointerInput(Unit) {
@@ -205,7 +212,7 @@ class OverlayWindowController @Inject constructor(
                                     )
                                 },
                                 onDragEnd = {
-                                    val current = latestPhysics
+                                    val current = behaviorEngine.uiState.value.physics
                                     behaviorEngine.onInteraction(
                                         AvatarInteraction.DragEnd(
                                             releasedXNormalized = current.normalizedX,
@@ -214,7 +221,7 @@ class OverlayWindowController @Inject constructor(
                                     )
                                 },
                                 onDragCancel = {
-                                    val current = latestPhysics
+                                    val current = behaviorEngine.uiState.value.physics
                                     behaviorEngine.onInteraction(
                                         AvatarInteraction.DragEnd(
                                             releasedXNormalized = current.normalizedX,
@@ -227,7 +234,7 @@ class OverlayWindowController @Inject constructor(
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     avatarRenderer.Render(
-                        renderState = uiState.render,
+                        renderState = renderState,
                         onInteraction = behaviorEngine::onInteraction,
                         onRenderEvent = behaviorEngine::onRenderEvent,
                         modifier = Modifier,

@@ -122,13 +122,13 @@ assets/kira/
   "defaultFps": 12,
   "fileNamePattern": "kira_{action}_{index:03d}.webp",
   "actions": {
-    "idle":         { "folder": "idle",         "frameCount": 34, "fps": 12, "playback": "LOOP" },
+    "idle":         { "folder": "idle",         "frameCount": 26, "fps": 12, "playback": "LOOP" },
     "walk":         { "folder": "walk",         "frameCount": 13, "fps": 24, "playback": "LOOP" },
     "tap_reaction": { "folder": "tap_reaction", "frameCount": 24, "fps": 12, "playback": "ONCE", "next": "idle" },
     "roll_over":    { "folder": "roll_over",    "frameCount": 28, "fps": 12, "playback": "ONCE", "next": "get_up" },
     "lie_down":     { "folder": "lie_down",     "frameCount": 61, "fps": 12, "playback": "ONCE", "next": "sleep" },
     "sleep":        { "folder": "sleep",        "frameCount": 24, "fps": 12, "playback": "LOOP" },
-    "get_up":       { "folder": "get_up",       "frameCount": 10, "fps": 12, "playback": "ONCE", "next": "idle" }
+    "get_up":       { "folder": "get_up",       "frameCount": 31, "fps": 24, "playback": "ONCE", "next": "idle" }
   }
 }
 ```
@@ -286,7 +286,7 @@ interface EnvironmentContextProvider {
 | **`roll_over`** | `roll_over/` | `REACTION` | `ONCE` 12 fps | `OnAnimationEnd` | Rolls on her back and returns to lying. | **Input:** `Double Tap` while awake. Followed by `get_up`. |
 | **`lie_down`** | `lie_down/` | `REST` | `ONCE` 12 fps | `OnAnimationEnd` | Circles on the spot and lies down. Stationary. | Start of rest (inactivity or weighted random). Followed by `sleep`. |
 | **`sleep`** | `sleep/` | `REST` | `LOOP` 12 fps | `Timed` (long) | Sleeps on her side, minimal motion; may lower render rate to save battery. | Only reachable through `lie_down`. |
-| **`get_up`** | `get_up/` | `TRANSITION` | `ONCE` 12 fps | `OnAnimationEnd` | Stands up from lying. Stationary. | After `sleep` ends, after `roll_over`, or on `Single`/`Double Tap` during `sleep`. Followed by `idle`. |
+| **`get_up`** | `get_up/` | `TRANSITION` | `ONCE` 24 fps | `OnAnimationEnd` | Stands up from lying. Stationary. | After `sleep` ends, after `roll_over`, or on `Single`/`Double Tap` during `sleep`. Followed by `idle`. |
 | **`dragged`** | *(uses `idle`)* | `REACTION` | `LOOP` | `UntilInterrupted` | Active state while the user drags Kira. | **Input:** `Drag` on Kira, from any state. |
 | **`edge_hide`** | *(uses `walk`)* | `SYSTEM` | `LOOP` | `UntilInterrupted` | Slides past the lateral edge out of view. | **Input:** `Drag` released past the outer edge threshold. |
 
@@ -355,10 +355,10 @@ Rules:
 
 | Action | Source clip | Notes |
 | :--- | :--- | :--- |
-| `idle` | `48740.mp4` (0–1.4 s) | Side profile, mirrored to face right; rump feathered where it touched the frame edge; tail lowered (not visible). |
+| `idle` | `PXL_20261213_161543229.mp4` (0.83–1.92 s, 14 frames @ 12 fps) | Side profile, mirrored to face right; tail fully visible; background removed with rembg `birefnet-general`; per-frame camera stabilization; ping-pong baked in (26 frames). |
 | `walk` | `PXL_20260411_084322176.mp4` (native frames 57–69) | One stride, seamless loop; per-frame scale compensation (dog approaching camera); cast shadow removed. |
 | `tap_reaction` | `kiraV3.mp4` (0–2 s) | Front view, tail wag. |
 | `roll_over` | `48746.mp4` (1.5–3.8 s) | Starts and ends lying, front view. |
 | `lie_down` | `kiraV9.mp4` (4.8–9.8 s) | Shares crop/scale with `sleep`; last frame equals `sleep` frame 1. |
 | `sleep` | `kiraV9.mp4` (9.8–10.9 s) | Ping-pong baked in; cushion removed; muzzle tip slightly clipped by source frame. |
-| `get_up` | `48747.mp4` (0.9–1.7 s) | Front view, natural motion blur. |
+| `get_up` | `PXL_20261213_165424017.mp4` (1.27–2.27 s, 31 frames @ 30 fps, played at 24 fps) | Fixed camera, side view facing right: starts lying on the side (like `sleep`), ends standing in side profile (like `idle`); background removed with rembg `birefnet-general`; scale ramps from the `sleep` framing to the `idle` framing. |
