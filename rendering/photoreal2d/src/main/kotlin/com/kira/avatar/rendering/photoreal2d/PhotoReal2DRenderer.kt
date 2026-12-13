@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -54,9 +55,10 @@ class PhotoReal2DRenderer @Inject constructor() : AvatarRenderer {
             contentAlignment = Alignment.BottomCenter,
         ) {
             // Placeholder visual representation (replaced by WebP frame playback in Milestone 3).
-            // Touch input is attached strictly to the avatar footprint to preserve pass-through.
+            // Fills the overlay window width so tap hit-bounds match the WindowManager footprint.
             Box(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .pointerInput(Unit) {
                         detectTapGestures(
                             onTap = { currentOnInteraction(AvatarInteraction.SingleTap) },

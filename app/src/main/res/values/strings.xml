@@ -1,4 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Kira Avatar</string>
+    <string name="main_title">Kira Screen Avatar</string>
+    <string name="main_subtitle">Photorealistic on-screen companion with touch pass-through and edge-dismiss.</string>
+    <string name="permissions_section_title">Required Permissions</string>
+    <string name="overlay_permission_title">Display over other apps</string>
+    <string name="overlay_permission_granted">Overlay permission granted</string>
+    <string name="overlay_permission_missing">Required so Kira can walk on top of your screen.</string>
+    <string name="grant_overlay_permission">Grant Overlay Permission</string>
+    <string name="notification_permission_title">Notifications</string>
+    <string name="notification_permission_granted">Notification permission granted</string>
+    <string name="notification_permission_missing">Recommended for quick Show / Hide Kira controls.</string>
+    <string name="grant_notification_permission">Allow Notifications</string>
+    <string name="controls_section_title">Overlay Controls</string>
+    <string name="status_running_visible">Active on screen</string>
+    <string name="status_running_hidden">Tucked at screen edge</string>
+    <string name="status_stopped">Overlay stopped</string>
+    <string name="action_start_overlay">Start Kira Overlay</string>
+    <string name="action_stop_overlay">Stop Overlay</string>
+    <string name="action_recall_kira">Recall Kira</string>
+    <string name="action_hide_kira">Hide at Edge</string>
+    <string name="size_slider_label">Avatar Size (%1$d%% of screen width)</string>
 </resources>
