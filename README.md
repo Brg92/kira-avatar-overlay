@@ -109,3 +109,9 @@ When launching the app on a device, grant the **Display over other apps** (`SYST
 ## Specifications
 
 For detailed architectural diagrams, transition rules, and asset provenance, see [`dog_avatar_overlay_specs_en.md`](dog_avatar_overlay_specs_en.md).
+
+---
+
+## License
+
+This project is licensed under the MIT License — see [`LICENSE`](LICENSE) for details.
