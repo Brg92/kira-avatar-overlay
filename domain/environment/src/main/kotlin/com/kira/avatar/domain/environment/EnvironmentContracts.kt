@@ -39,6 +39,7 @@ data class EnvironmentSnapshot(
     val timeOfDay: TimeBand = TimeBand.DAY,
     val foregroundAppCategory: AppCategory = AppCategory.UNKNOWN,
     val isKeyboardVisible: Boolean = false,
+    val imeHeightFraction: Float = 0f,
     val activeNotificationsCount: Int = 0,
 ) {
     /**
@@ -53,4 +54,12 @@ data class EnvironmentSnapshot(
  */
 interface EnvironmentContextProvider {
     val environmentFlow: StateFlow<EnvironmentSnapshot>
+}
+
+/**
+ * Optional sink allowing platform layers (such as the overlay window) to report
+ * soft-keyboard (IME) visibility and normalized height into the environment snapshot.
+ */
+interface ImeVisibilityObserver {
+    fun onImeVisibilityChanged(isVisible: Boolean, heightFraction: Float = 0f)
 }

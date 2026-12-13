@@ -7,6 +7,7 @@ import com.kira.avatar.core.model.BehaviorId
 import com.kira.avatar.core.model.Direction
 import com.kira.avatar.core.model.ScreenBounds
 import com.kira.avatar.domain.environment.EnvironmentSnapshot
+import com.kira.avatar.domain.environment.TimeBand
 import org.junit.Test
 
 class KiraBehaviorStrategiesTest {
@@ -88,5 +89,43 @@ class KiraBehaviorStrategiesTest {
         // 0.6 * 0.12 = 0.072; 0.6 * 0.30 = 0.180
         assertThat(smallNext.normalizedX - smallState.normalizedX).isWithin(0.0001f).of(0.072f)
         assertThat(largeNext.normalizedX - largeState.normalizedX).isWithin(0.0001f).of(0.180f)
+    }
+
+    @Test
+    fun contextualWeights_favorIdleAtNightAndCharging_andFavorWalkInMorning() {
+        val idle = IdleBehaviorStrategy()
+        val walk = WalkBehaviorStrategy()
+
+        val morning = EnvironmentSnapshot(timeOfDay = TimeBand.MORNING)
+        val day = EnvironmentSnapshot(timeOfDay = TimeBand.DAY)
+        val nightCharging = EnvironmentSnapshot(timeOfDay = TimeBand.NIGHT, isDeviceCharging = true)
+
+        assertThat(walk.effectiveWeight(morning)).isGreaterThan(idle.effectiveWeight(morning))
+        assertThat(idle.effectiveWeight(nightCharging)).isGreaterThan(idle.effectiveWeight(day))
+        assertThat(walk.effectiveWeight(nightCharging)).isLessThan(walk.effectiveWeight(day))
+        assertThat(idle.effectiveWeight(nightCharging)).isGreaterThan(walk.effectiveWeight(nightCharging))
+    }
+
+    @Test
+    fun walkStrategy_appliesWalkSpeedMultiplier() {
+        val walk = WalkBehaviorStrategy()
+        val bounds = ScreenBounds(minX = 0.08f, maxX = 0.92f)
+        val baseState = AvatarPhysicsState(
+            normalizedX = 0.50f,
+            facingDirection = Direction.RIGHT,
+            widthFraction = 0.20f,
+            walkSpeedMultiplier = 1.0f,
+            activeBehavior = BehaviorId.WALK,
+        )
+        val fastState = baseState.copy(walkSpeedMultiplier = 1.5f)
+        val slowState = baseState.copy(walkSpeedMultiplier = 0.5f)
+
+        val baseDelta = walk.onTick(1_000L, baseState, bounds).normalizedX - baseState.normalizedX
+        val fastDelta = walk.onTick(1_000L, fastState, bounds).normalizedX - fastState.normalizedX
+        val slowDelta = walk.onTick(1_000L, slowState, bounds).normalizedX - slowState.normalizedX
+
+        assertThat(baseDelta).isWithin(0.0001f).of(0.12f)
+        assertThat(fastDelta).isWithin(0.0001f).of(0.18f)
+        assertThat(slowDelta).isWithin(0.0001f).of(0.06f)
     }
 }

@@ -52,4 +52,30 @@ class AvatarModelContractsTest {
         assertThat(bounds.detectDismissEdge(0.94f)).isEqualTo(Direction.RIGHT)
         assertThat(bounds.detectDismissEdge(1.10f)).isEqualTo(Direction.RIGHT)
     }
+
+    @Test
+    fun walkSpeedMultiplier_rejectsOutOfRangeValues() {
+        assertThrows(IllegalArgumentException::class.java) {
+            AvatarPreferences(walkSpeedMultiplier = 0.4f)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            AvatarPreferences(walkSpeedMultiplier = 1.6f)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            AvatarPhysicsState(walkSpeedMultiplier = 0.4f)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            AvatarPhysicsState(walkSpeedMultiplier = 1.6f)
+        }
+    }
+
+    @Test
+    fun avatarRenderState_rejectsNonPositivePlaybackSpeedMultiplier() {
+        assertThrows(IllegalArgumentException::class.java) {
+            AvatarRenderState(playbackSpeedMultiplier = 0f)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            AvatarRenderState(playbackSpeedMultiplier = -1f)
+        }
+    }
 }

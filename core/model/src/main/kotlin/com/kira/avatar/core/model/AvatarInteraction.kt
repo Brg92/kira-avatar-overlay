@@ -65,4 +65,18 @@ sealed interface AvatarInteraction {
 data class AvatarPreferences(
     val widthFraction: Float = AvatarRenderState.DEFAULT_WIDTH_FRACTION,
     val isOverlayEnabled: Boolean = false,
-)
+    val walkSpeedMultiplier: Float = DEFAULT_WALK_SPEED_MULTIPLIER,
+    val contextAwarenessEnabled: Boolean = true,
+) {
+    init {
+        require(walkSpeedMultiplier in MIN_WALK_SPEED_MULTIPLIER..MAX_WALK_SPEED_MULTIPLIER) {
+            "walkSpeedMultiplier ($walkSpeedMultiplier) must be in $MIN_WALK_SPEED_MULTIPLIER..$MAX_WALK_SPEED_MULTIPLIER."
+        }
+    }
+
+    companion object {
+        const val MIN_WALK_SPEED_MULTIPLIER = 0.5f
+        const val DEFAULT_WALK_SPEED_MULTIPLIER = 1.0f
+        const val MAX_WALK_SPEED_MULTIPLIER = 1.5f
+    }
+}

@@ -11,6 +11,7 @@ import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
@@ -25,8 +26,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.kira.avatar.core.common.DispatcherProvider
 import com.kira.avatar.core.common.NormalizedMath
 import com.kira.avatar.core.model.AvatarInteraction
@@ -34,6 +36,7 @@ import com.kira.avatar.core.model.AvatarPhysicsState
 import com.kira.avatar.core.model.ScreenBounds
 import com.kira.avatar.core.model.VisibilityMode
 import com.kira.avatar.domain.behavior.AvatarBehaviorEngine
+import com.kira.avatar.domain.environment.ImeVisibilityObserver
 import com.kira.avatar.overlay.service.OverlayLifecycleOwner
 import com.kira.avatar.rendering.api.AvatarRenderer
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -55,6 +58,7 @@ class OverlayWindowController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val avatarRenderer: AvatarRenderer,
     private val behaviorEngine: AvatarBehaviorEngine,
+    private val imeVisibilityObserver: ImeVisibilityObserver,
     private val dispatcherProvider: DispatcherProvider,
 ) {
 
@@ -77,7 +81,7 @@ class OverlayWindowController @Inject constructor(
         overlayContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     }
 
-    private var composeView: ComposeView? = null
+    private var rootView: RawTouchTrackingLayout? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var observationScope: CoroutineScope? = null
@@ -97,7 +101,7 @@ class OverlayWindowController @Inject constructor(
     }
 
     fun attach() {
-        if (composeView != null) return
+        if (rootView != null) return
 
         behaviorEngine.setOverlayActive(true)
         refreshDisplayMetrics()
@@ -125,16 +129,31 @@ class OverlayWindowController @Inject constructor(
         }
         layoutParams = params
 
-        val view = ComposeView(overlayContext).apply {
+        val container = RawTouchTrackingLayout(overlayContext).apply {
             visibility = if (initialPhysics.visibilityMode == VisibilityMode.HIDDEN_EDGE) {
                 View.GONE
             } else {
                 View.VISIBLE
             }
             owner.attachTo(this)
+            ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+                val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+                val imeBottomPx = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                val heightFraction = if (imeVisible && displayHeightPx > 0) {
+                    (imeBottomPx.toFloat() / displayHeightPx.toFloat()).coerceIn(0f, 0.85f)
+                } else {
+                    0f
+                }
+                imeVisibilityObserver.onImeVisibilityChanged(
+                    isVisible = imeVisible,
+                    heightFraction = heightFraction,
+                )
+                insets
+            }
+        }
+        val composeContent = ComposeView(overlayContext).apply {
             setContent {
                 val uiState by behaviorEngine.uiState.collectAsState()
-                val localView = LocalView.current
                 val latestWidthPx by rememberUpdatedState(displayWidthPx)
                 val latestHeightPx by rememberUpdatedState(displayHeightPx)
                 val latestPhysics by rememberUpdatedState(uiState.physics)
@@ -153,21 +172,20 @@ class OverlayWindowController @Inject constructor(
                             }
                         }
                         .pointerInput(Unit) {
-                            val locationOnScreen = IntArray(2)
+                            // Deltas come from raw screen coordinates recorded by the root
+                            // container: they do not depend on where the (moving) window is.
                             var lastScreenX = 0f
                             var lastScreenY = 0f
                             detectDragGestures(
-                                onDragStart = { startOffset ->
-                                    localView.getLocationOnScreen(locationOnScreen)
-                                    lastScreenX = locationOnScreen[0] + startOffset.x
-                                    lastScreenY = locationOnScreen[1] + startOffset.y
+                                onDragStart = {
+                                    lastScreenX = container.lastRawX
+                                    lastScreenY = container.lastRawY
                                     behaviorEngine.onInteraction(AvatarInteraction.DragStart)
                                 },
                                 onDrag = { change, _ ->
                                     change.consume()
-                                    localView.getLocationOnScreen(locationOnScreen)
-                                    val currentScreenX = locationOnScreen[0] + change.position.x
-                                    val currentScreenY = locationOnScreen[1] + change.position.y
+                                    val currentScreenX = container.lastRawX
+                                    val currentScreenY = container.lastRawY
                                     val deltaXPx = currentScreenX - lastScreenX
                                     val deltaYPx = currentScreenY - lastScreenY
                                     lastScreenX = currentScreenX
@@ -217,8 +235,15 @@ class OverlayWindowController @Inject constructor(
                 }
             }
         }
-        composeView = view
-        windowManager.addView(view, params)
+        container.addView(
+            composeContent,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        rootView = container
+        windowManager.addView(container, params)
 
         val scope = CoroutineScope(SupervisorJob() + dispatcherProvider.main)
         observationScope = scope
@@ -242,11 +267,13 @@ class OverlayWindowController @Inject constructor(
         observationScope?.cancel()
         observationScope = null
 
-        val view = composeView
+        val view = rootView
         if (view != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(view, null)
             runCatching { windowManager.removeViewImmediate(view) }
-            composeView = null
+            rootView = null
         }
+        imeVisibilityObserver.onImeVisibilityChanged(isVisible = false, heightFraction = 0f)
 
         lifecycleOwner?.apply {
             onPause()
@@ -291,7 +318,7 @@ class OverlayWindowController @Inject constructor(
     }
 
     private fun applyWindowLayout(physics: AvatarPhysicsState) {
-        val view = composeView ?: return
+        val view = rootView ?: return
         val params = layoutParams ?: return
         if (displayWidthPx <= 0 || displayHeightPx <= 0) return
 

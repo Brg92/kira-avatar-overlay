@@ -91,17 +91,19 @@ class PhotoReal2DRenderer @Inject constructor(
 
         val currentOnInteraction by rememberUpdatedState(onInteraction)
         val currentOnRenderEvent by rememberUpdatedState(onRenderEvent)
+        val currentPlaybackSpeedMultiplier by rememberUpdatedState(renderState.playbackSpeedMultiplier)
 
         val resolvedActionKey = activeManifest.resolveActionKey(renderState.actionId)
         val actionSpec = activeManifest.actions.getValue(resolvedActionKey)
         val canvasAspectRatio =
             activeManifest.canvas.width.toFloat() / activeManifest.canvas.height.toFloat()
-        val mirrorScaleX =
-            if (renderState.facingDirection == activeManifest.baseDirection) 1f else -1f
 
         var targetWidthPx by remember { mutableIntStateOf(0) }
         var lastLoadedWidthPx by remember { mutableIntStateOf(0) }
         var activeFrames by remember { mutableStateOf<List<ImageBitmap>>(emptyList()) }
+        // Action the displayed frames belong to: until the new action's frames are loaded the
+        // previous ones stay on screen, and they must keep their own orientation.
+        var activeFramesActionKey by remember { mutableStateOf(resolvedActionKey) }
         var frameIndex by remember { mutableIntStateOf(0) }
         var lastPlayedInstance by remember { mutableStateOf<Pair<String, Long>?>(null) }
         var finishedInstance by remember { mutableStateOf<Pair<String, Long>?>(null) }
@@ -151,6 +153,7 @@ class PhotoReal2DRenderer @Inject constructor(
                 }
                 lastLoadedWidthPx = decodeWidthPx
                 activeFrames = frames
+                activeFramesActionKey = resolvedActionKey
                 if (frames.isEmpty()) return@LaunchedEffect
 
                 val nextActionKey = activeManifest.predictNextAction(resolvedActionKey)
@@ -178,9 +181,13 @@ class PhotoReal2DRenderer @Inject constructor(
                     return@LaunchedEffect
                 }
 
-                val frameDurationNs =
+                val baseFrameDurationNs =
                     (1_000_000_000L / activeManifest.effectiveFps(actionSpec)).coerceAtLeast(1L)
-                var nextFrameTimeNs = System.nanoTime() + frameDurationNs
+                fun currentFrameDurationNs(): Long =
+                    (baseFrameDurationNs / currentPlaybackSpeedMultiplier.coerceAtLeast(0.1f))
+                        .toLong()
+                        .coerceAtLeast(1L)
+                var nextFrameTimeNs = System.nanoTime() + currentFrameDurationNs()
                 when (actionSpec.playback) {
                     Playback.LOOP -> {
                         while (isActive) {
@@ -188,7 +195,7 @@ class PhotoReal2DRenderer @Inject constructor(
                             if (remainingNs > 0L) {
                                 delay((remainingNs / 1_000_000L).coerceAtLeast(1L))
                             }
-                            nextFrameTimeNs += frameDurationNs
+                            nextFrameTimeNs += currentFrameDurationNs()
                             frameIndex = (frameIndex + 1) % frames.size
                         }
                     }
@@ -202,7 +209,7 @@ class PhotoReal2DRenderer @Inject constructor(
                             if (remainingNs > 0L) {
                                 delay((remainingNs / 1_000_000L).coerceAtLeast(1L))
                             }
-                            nextFrameTimeNs += frameDurationNs
+                            nextFrameTimeNs += currentFrameDurationNs()
                             frameIndex++
                         }
                         val remainingNs = nextFrameTimeNs - System.nanoTime()
@@ -240,6 +247,9 @@ class PhotoReal2DRenderer @Inject constructor(
                 },
             contentAlignment = Alignment.BottomCenter,
         ) {
+            val displayedSpec = activeManifest.actions[activeFramesActionKey] ?: actionSpec
+            val mirrorScaleX =
+                if (renderState.facingDirection == activeManifest.nativeFacing(displayedSpec)) 1f else -1f
             val currentFrame = activeFrames.getOrNull(
                 frameIndex.coerceIn(0, (activeFrames.size - 1).coerceAtLeast(0)),
             )

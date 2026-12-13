@@ -3,6 +3,7 @@ package com.kira.avatar.rendering.photoreal2d
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.os.Build
 import androidx.compose.ui.graphics.ImageBitmap
@@ -37,12 +38,48 @@ class AndroidAssetFrameDecoder @Inject constructor(
         val safeWidth = targetWidthPx.coerceIn(1, maxWidth)
         val safeHeight = targetHeightPx.coerceIn(1, maxHeight)
 
-        buildList(spec.frameCount) {
+        val rawFrames = ArrayList<Bitmap>(spec.frameCount)
+        try {
             for (index in 1..spec.frameCount) {
                 ensureActive()
                 val assetPath = "$KIRA_ASSETS_ROOT/${spec.folder}/${manifest.frameFileName(spec, index)}"
-                val bitmap = decodeScaledBitmap(assetPath, safeWidth, safeHeight)
-                add(bitmap.asImageBitmap())
+                rawFrames += decodeScaledBitmap(assetPath, safeWidth, safeHeight)
+            }
+            ensureActive()
+            alignFrames(rawFrames, spec.playback).map { it.asImageBitmap() }
+        } catch (t: Throwable) {
+            rawFrames.forEach { if (!it.isRecycled) it.recycle() }
+            throw t
+        }
+    }
+
+    /**
+     * Re-bakes [frames] so every action shares the same ground line and horizontal center
+     * (see [FrameAlignment]). Frames needing no shift are returned as-is.
+     */
+    private fun alignFrames(frames: List<Bitmap>, playback: Playback): List<Bitmap> {
+        if (frames.isEmpty()) return frames
+        val canvasWidth = frames.first().width
+        val canvasHeight = frames.first().height
+        val pixels = IntArray(canvasWidth * canvasHeight)
+        val bounds = frames.map { frame ->
+            if (frame.width != canvasWidth || frame.height != canvasHeight) {
+                null
+            } else {
+                frame.getPixels(pixels, 0, canvasWidth, 0, 0, canvasWidth, canvasHeight)
+                FrameAlignment.contentBounds(pixels, canvasWidth, canvasHeight)
+            }
+        }
+        val shifts = FrameAlignment.computeShifts(bounds, canvasWidth, canvasHeight, playback)
+        return frames.mapIndexed { i, frame ->
+            val shift = shifts[i]
+            if (bounds[i] == null || (shift.dx == 0 && shift.dy == 0)) {
+                frame
+            } else {
+                val shifted = Bitmap.createBitmap(canvasWidth, canvasHeight, Bitmap.Config.ARGB_8888)
+                Canvas(shifted).drawBitmap(frame, shift.dx.toFloat(), shift.dy.toFloat(), null)
+                frame.recycle()
+                shifted
             }
         }
     }

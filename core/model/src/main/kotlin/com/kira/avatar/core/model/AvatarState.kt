@@ -58,6 +58,7 @@ data class AvatarPhysicsState(
     val velocityX: Float = 0f,
     val facingDirection: Direction = Direction.RIGHT,
     val widthFraction: Float = AvatarRenderState.DEFAULT_WIDTH_FRACTION,
+    val walkSpeedMultiplier: Float = AvatarPreferences.DEFAULT_WALK_SPEED_MULTIPLIER,
     val activeBehavior: BehaviorId = BehaviorId.IDLE,
     val actionInstance: Long = 0L,
     val elapsedInBehaviorMs: Long = 0L,
@@ -69,6 +70,12 @@ data class AvatarPhysicsState(
     init {
         require(widthFraction in AvatarRenderState.MIN_WIDTH_FRACTION..AvatarRenderState.MAX_WIDTH_FRACTION) {
             "widthFraction ($widthFraction) must be in ${AvatarRenderState.MIN_WIDTH_FRACTION}..${AvatarRenderState.MAX_WIDTH_FRACTION}."
+        }
+        require(
+            walkSpeedMultiplier in
+                AvatarPreferences.MIN_WALK_SPEED_MULTIPLIER..AvatarPreferences.MAX_WALK_SPEED_MULTIPLIER,
+        ) {
+            "walkSpeedMultiplier ($walkSpeedMultiplier) must be in ${AvatarPreferences.MIN_WALK_SPEED_MULTIPLIER}..${AvatarPreferences.MAX_WALK_SPEED_MULTIPLIER}."
         }
         require(actionInstance >= 0L) { "actionInstance must be non-negative." }
         require(elapsedInBehaviorMs >= 0L) { "elapsedInBehaviorMs must be non-negative." }
@@ -85,6 +92,7 @@ data class AvatarRenderState(
     val actionInstance: Long = 0L,
     val facingDirection: Direction = Direction.RIGHT,
     val widthFraction: Float = DEFAULT_WIDTH_FRACTION,
+    val playbackSpeedMultiplier: Float = AvatarPreferences.DEFAULT_WALK_SPEED_MULTIPLIER,
     val visibilityMode: VisibilityMode = VisibilityMode.VISIBLE,
     val isAnimating: Boolean = true,
     val isDragging: Boolean = false,
@@ -92,6 +100,9 @@ data class AvatarRenderState(
     init {
         require(widthFraction in MIN_WIDTH_FRACTION..MAX_WIDTH_FRACTION) {
             "widthFraction ($widthFraction) must be in $MIN_WIDTH_FRACTION..$MAX_WIDTH_FRACTION."
+        }
+        require(playbackSpeedMultiplier > 0f && playbackSpeedMultiplier.isFinite()) {
+            "playbackSpeedMultiplier ($playbackSpeedMultiplier) must be positive and finite."
         }
     }
 

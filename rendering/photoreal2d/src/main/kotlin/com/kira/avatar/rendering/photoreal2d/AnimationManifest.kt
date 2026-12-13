@@ -22,6 +22,12 @@ data class AnimationManifest(
     /** Returns the effective frame rate for [spec], falling back to [defaultFps]. */
     fun effectiveFps(spec: ActionSpec): Int = spec.fps ?: defaultFps
 
+    /**
+     * Direction the dog faces in the unmirrored frames of [spec]: its own `facing` when the clip was
+     * shot facing the other way (e.g. `lie_down`/`sleep`), otherwise [baseDirection].
+     */
+    fun nativeFacing(spec: ActionSpec): Direction = spec.facing ?: baseDirection
+
     /** Resolves the asset file name for a 1-based [frameIndexOneBased] within [spec]. */
     fun frameFileName(spec: ActionSpec, frameIndexOneBased: Int): String {
         val formattedIndex = frameIndexOneBased.toString().padStart(3, '0')
@@ -80,6 +86,7 @@ data class ActionSpec(
     val fps: Int? = null,
     val playback: Playback,
     val next: String? = null,
+    val facing: Direction? = null,
 )
 
 @Serializable

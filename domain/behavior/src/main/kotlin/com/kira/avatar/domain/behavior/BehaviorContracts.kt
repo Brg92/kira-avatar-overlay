@@ -66,6 +66,12 @@ interface DogBehaviorStrategy {
     fun canExecute(context: EnvironmentSnapshot): Boolean
 
     /**
+     * Context-adjusted selection weight for autonomous behavior picking.
+     * Defaults to [baseWeight] (coerced to non-negative).
+     */
+    fun effectiveWeight(context: EnvironmentSnapshot): Int = baseWeight.coerceAtLeast(0)
+
+    /**
      * Behavior that follows when this one completes. `null` returns to weighted random selection.
      */
     fun nextBehavior(context: EnvironmentSnapshot): BehaviorId? = null
@@ -105,6 +111,12 @@ interface AvatarBehaviorEngine {
 
     /** Updates the configured proportional width fraction (`0.12f..0.30f`). */
     fun updateWidthFraction(widthFraction: Float)
+
+    /** Updates the user-configured walk speed multiplier (`0.5f..1.5f`). */
+    fun updateWalkSpeedMultiplier(multiplier: Float)
+
+    /** Enables or disables contextual behavior adaptation (time-of-day, charging, IME). */
+    fun setContextAwarenessEnabled(enabled: Boolean)
 
     /** Notifies the engine whether the overlay window is currently attached and active. */
     fun setOverlayActive(active: Boolean)

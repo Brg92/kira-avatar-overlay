@@ -7,6 +7,7 @@ import com.kira.avatar.core.model.BehaviorId
 import com.kira.avatar.core.model.Direction
 import com.kira.avatar.core.model.ScreenBounds
 import com.kira.avatar.domain.environment.EnvironmentSnapshot
+import com.kira.avatar.domain.environment.TimeBand
 
 private val ALL_USER_INTERACTIONS: Set<AvatarInteractionType> = setOf(
     AvatarInteractionType.SINGLE_TAP,
@@ -39,6 +40,19 @@ class IdleBehaviorStrategy(
 
     override fun canExecute(context: EnvironmentSnapshot): Boolean = true
 
+    override fun effectiveWeight(context: EnvironmentSnapshot): Int {
+        if (baseWeight <= 0) return 0
+        val timeAdjusted = when (context.timeOfDay) {
+            TimeBand.MORNING -> (baseWeight * 0.78f).toInt()
+            TimeBand.DAY -> baseWeight
+            TimeBand.EVENING -> (baseWeight * 1.33f).toInt()
+            TimeBand.NIGHT -> (baseWeight * 1.78f).toInt()
+        }
+        val chargingBonus = if (context.isDeviceCharging) 15 else 0
+        val keyboardBonus = if (context.isKeyboardVisible) 20 else 0
+        return (timeAdjusted + chargingBonus + keyboardBonus).coerceAtLeast(1)
+    }
+
     override fun onTick(
         deltaTimeMs: Long,
         currentState: AvatarPhysicsState,
@@ -69,6 +83,19 @@ class WalkBehaviorStrategy(
 
     override fun canExecute(context: EnvironmentSnapshot): Boolean = !context.shouldSuspendLoop
 
+    override fun effectiveWeight(context: EnvironmentSnapshot): Int {
+        if (baseWeight <= 0) return 0
+        val timeAdjusted = when (context.timeOfDay) {
+            TimeBand.MORNING -> (baseWeight * 1.18f).toInt()
+            TimeBand.DAY -> baseWeight
+            TimeBand.EVENING -> (baseWeight * 0.73f).toInt()
+            TimeBand.NIGHT -> (baseWeight * 0.36f).toInt()
+        }
+        val chargingPenalty = if (context.isDeviceCharging) 15 else 0
+        val keyboardPenalty = if (context.isKeyboardVisible) 25 else 0
+        return (timeAdjusted - chargingPenalty - keyboardPenalty).coerceAtLeast(5)
+    }
+
     override fun onTick(
         deltaTimeMs: Long,
         currentState: AvatarPhysicsState,
@@ -83,7 +110,7 @@ class WalkBehaviorStrategy(
         }
 
         val effectiveSpeedPerSec = speedNormalizedPerSec
-            ?: (speedInSpriteWidthsPerSec * currentState.widthFraction)
+            ?: (speedInSpriteWidthsPerSec * currentState.widthFraction * currentState.walkSpeedMultiplier)
         val dtSec = deltaTimeMs / 1_000f
         val directionSign = if (currentState.facingDirection == Direction.RIGHT) 1f else -1f
         val rawNextX = currentState.normalizedX + directionSign * effectiveSpeedPerSec * dtSec

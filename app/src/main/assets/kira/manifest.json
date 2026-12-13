@@ -35,6 +35,7 @@
     },
     "lie_down": {
       "folder": "lie_down",
+      "facing": "LEFT",
       "frameCount": 61,
       "fps": 12,
       "playback": "ONCE",
@@ -42,12 +43,14 @@
     },
     "sleep": {
       "folder": "sleep",
+      "facing": "LEFT",
       "frameCount": 24,
       "fps": 12,
       "playback": "LOOP"
     },
     "get_up": {
       "folder": "get_up",
+      "facing": "LEFT",
       "frameCount": 10,
       "fps": 12,
       "playback": "ONCE",

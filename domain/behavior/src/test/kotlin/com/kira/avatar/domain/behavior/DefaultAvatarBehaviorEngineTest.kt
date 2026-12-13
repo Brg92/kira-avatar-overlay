@@ -10,6 +10,7 @@ import com.kira.avatar.core.model.RenderEvent
 import com.kira.avatar.core.model.ScreenBounds
 import com.kira.avatar.core.model.VisibilityMode
 import com.kira.avatar.domain.environment.EnvironmentSnapshot
+import com.kira.avatar.domain.environment.TimeBand
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -504,5 +505,130 @@ class DefaultAvatarBehaviorEngineTest {
         runCurrent()
         assertThat(engine.uiState.value.render.actionId).isEqualTo(BehaviorId.WALK)
         assertThat(engine.uiState.value.physics.normalizedX).isNotEqualTo(startX)
+    }
+
+    @Test
+    fun contextualRestThreshold_triggersLieDownEarlierAtNight() = runTest {
+        val envProvider = StaticEnvironmentContextProvider(
+            EnvironmentSnapshot(timeOfDay = TimeBand.NIGHT),
+        )
+        val strategies = listOf(
+            IdleBehaviorStrategy(baseWeight = 100, durationRangeMs = 3_000L..3_000L),
+            WalkBehaviorStrategy(baseWeight = 0, durationRangeMs = 3_000L..3_000L),
+            LieDownBehaviorStrategy(),
+            SleepBehaviorStrategy(),
+            GetUpBehaviorStrategy(),
+            DraggedBehaviorStrategy(),
+            EdgeHideBehaviorStrategy(),
+        )
+        val engine = createEngine(
+            environmentProvider = envProvider,
+            strategies = strategies,
+            tickIntervalMs = 100L,
+            inactivityRestThresholdMs = 5_000L, // Night halves this to 2_500ms -> triggers at 3_000ms idle completion.
+        )
+
+        advanceTimeBy(3_100L)
+        runCurrent()
+        assertThat(engine.uiState.value.render.actionId).isEqualTo(BehaviorId.LIE_DOWN)
+    }
+
+    @Test
+    fun keyboardVisible_clampsVerticalPositionAboveIme_andRespectsContextToggle() = runTest {
+        val envProvider = StaticEnvironmentContextProvider(EnvironmentSnapshot())
+        val engine = createEngine(
+            initialBounds = ScreenBounds(minX = 0.10f, maxX = 0.90f, minY = 0.15f, maxY = 0.95f),
+            environmentProvider = envProvider,
+            tickIntervalMs = 50L,
+        )
+
+        assertThat(engine.uiState.value.physics.normalizedY).isWithin(0.0001f).of(0.85f)
+
+        // Keyboard opens covering bottom 40% -> safe maxY = 1 - 0.40 - 0.03 = 0.57.
+        envProvider.update(
+            EnvironmentSnapshot(
+                isKeyboardVisible = true,
+                imeHeightFraction = 0.40f,
+            ),
+        )
+        runCurrent()
+        assertThat(engine.uiState.value.physics.normalizedY).isWithin(0.0001f).of(0.57f)
+
+        // Closing the keyboard restores the pre-IME vertical position.
+        envProvider.update(EnvironmentSnapshot(isKeyboardVisible = false, imeHeightFraction = 0f))
+        runCurrent()
+        assertThat(engine.uiState.value.physics.normalizedY).isWithin(0.0001f).of(0.85f)
+
+        // Re-open keyboard, then disable context awareness -> restores full bounds for subsequent drags.
+        envProvider.update(
+            EnvironmentSnapshot(
+                isKeyboardVisible = true,
+                imeHeightFraction = 0.40f,
+            ),
+        )
+        runCurrent()
+        assertThat(engine.uiState.value.physics.normalizedY).isWithin(0.0001f).of(0.57f)
+
+        engine.setContextAwarenessEnabled(false)
+        assertThat(engine.uiState.value.physics.normalizedY).isWithin(0.0001f).of(0.85f)
+        engine.onInteraction(AvatarInteraction.DragStart)
+        engine.onInteraction(AvatarInteraction.DragMove(deltaXNormalized = 0f, deltaYNormalized = 0.02f))
+        engine.onInteraction(
+            AvatarInteraction.DragEnd(
+                releasedXNormalized = engine.uiState.value.physics.normalizedX,
+                releasedYNormalized = engine.uiState.value.physics.normalizedY,
+            ),
+        )
+        assertThat(engine.uiState.value.physics.normalizedY).isWithin(0.0001f).of(0.87f)
+    }
+
+    @Test
+    fun updateWalkSpeedMultiplier_clampsToAllowedRange_andSyncsRenderPlaybackDuringWalk() = runTest {
+        val strategies = listOf(
+            IdleBehaviorStrategy(baseWeight = 0, durationRangeMs = 50L..50L),
+            WalkBehaviorStrategy(baseWeight = 100, durationRangeMs = 5_000L..5_000L),
+            DraggedBehaviorStrategy(),
+            EdgeHideBehaviorStrategy(),
+        )
+        val engine = createEngine(strategies = strategies, tickIntervalMs = 50L)
+
+        engine.updateWalkSpeedMultiplier(0.1f)
+        assertThat(engine.uiState.value.physics.walkSpeedMultiplier).isWithin(0.0001f).of(0.5f)
+        assertThat(engine.uiState.value.render.playbackSpeedMultiplier).isWithin(0.0001f).of(1.0f)
+
+        engine.updateWalkSpeedMultiplier(3.0f)
+        assertThat(engine.uiState.value.physics.walkSpeedMultiplier).isWithin(0.0001f).of(1.5f)
+
+        advanceTimeBy(100L)
+        runCurrent()
+        assertThat(engine.uiState.value.render.actionId).isEqualTo(BehaviorId.WALK)
+        assertThat(engine.uiState.value.render.playbackSpeedMultiplier).isWithin(0.0001f).of(1.5f)
+    }
+
+    @Test
+    fun contextAwarenessDisabled_ignoresNightRestThresholdReduction() = runTest {
+        val envProvider = StaticEnvironmentContextProvider(
+            EnvironmentSnapshot(timeOfDay = TimeBand.NIGHT),
+        )
+        val strategies = listOf(
+            IdleBehaviorStrategy(baseWeight = 100, durationRangeMs = 3_000L..3_000L),
+            WalkBehaviorStrategy(baseWeight = 0, durationRangeMs = 3_000L..3_000L),
+            LieDownBehaviorStrategy(),
+            SleepBehaviorStrategy(),
+            GetUpBehaviorStrategy(),
+            DraggedBehaviorStrategy(),
+            EdgeHideBehaviorStrategy(),
+        )
+        val engine = createEngine(
+            environmentProvider = envProvider,
+            strategies = strategies,
+            tickIntervalMs = 100L,
+            inactivityRestThresholdMs = 5_000L,
+        )
+        engine.setContextAwarenessEnabled(false)
+
+        advanceTimeBy(3_100L)
+        runCurrent()
+        assertThat(engine.uiState.value.render.actionId).isEqualTo(BehaviorId.IDLE)
     }
 }

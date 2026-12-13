@@ -21,4 +21,8 @@
     <string name="action_recall_kira">Recall Kira</string>
     <string name="action_hide_kira">Hide at Edge</string>
     <string name="size_slider_label">Avatar Size (%1$d%% of screen width)</string>
+    <string name="behavior_section_title">Behavior &amp; Context</string>
+    <string name="walk_speed_slider_label">Walk Speed (%1$d%%)</string>
+    <string name="context_awareness_title">Context-Aware Behavior</string>
+    <string name="context_awareness_subtitle">Adapts rest &amp; activity to time of day, charging, and keyboard.</string>
 </resources>
