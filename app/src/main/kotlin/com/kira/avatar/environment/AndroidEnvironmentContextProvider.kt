@@ -15,6 +15,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.Calendar
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -36,26 +37,24 @@ class AndroidEnvironmentContextProvider @Inject constructor(
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
-            val current = _environmentFlow.value
-            val updated = when (action) {
-                Intent.ACTION_SCREEN_ON -> current.copy(
-                    isScreenOn = true,
-                    timeOfDay = currentTimeBand(),
-                )
-                Intent.ACTION_SCREEN_OFF -> current.copy(isScreenOn = false)
-                PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> current.copy(
-                    isPowerSaveMode = powerManager?.isPowerSaveMode == true,
-                )
-                Intent.ACTION_POWER_CONNECTED -> current.copy(isDeviceCharging = true)
-                Intent.ACTION_POWER_DISCONNECTED -> current.copy(isDeviceCharging = false)
-                Intent.ACTION_TIME_TICK,
-                Intent.ACTION_TIME_CHANGED,
-                Intent.ACTION_TIMEZONE_CHANGED,
-                -> current.copy(timeOfDay = currentTimeBand())
-                else -> current
-            }
-            if (updated != current) {
-                _environmentFlow.value = updated
+            _environmentFlow.update { current ->
+                when (action) {
+                    Intent.ACTION_SCREEN_ON -> current.copy(
+                        isScreenOn = true,
+                        timeOfDay = currentTimeBand(),
+                    )
+                    Intent.ACTION_SCREEN_OFF -> current.copy(isScreenOn = false)
+                    PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> current.copy(
+                        isPowerSaveMode = powerManager?.isPowerSaveMode == true,
+                    )
+                    Intent.ACTION_POWER_CONNECTED -> current.copy(isDeviceCharging = true)
+                    Intent.ACTION_POWER_DISCONNECTED -> current.copy(isDeviceCharging = false)
+                    Intent.ACTION_TIME_TICK,
+                    Intent.ACTION_TIME_CHANGED,
+                    Intent.ACTION_TIMEZONE_CHANGED,
+                    -> current.copy(timeOfDay = currentTimeBand())
+                    else -> current
+                }
             }
         }
     }
@@ -80,14 +79,12 @@ class AndroidEnvironmentContextProvider @Inject constructor(
     }
 
     override fun onImeVisibilityChanged(isVisible: Boolean, heightFraction: Float) {
-        val current = _environmentFlow.value
         val clampedHeight = if (isVisible) heightFraction.coerceIn(0f, 0.85f) else 0f
-        val updated = current.copy(
-            isKeyboardVisible = isVisible,
-            imeHeightFraction = clampedHeight,
-        )
-        if (updated != current) {
-            _environmentFlow.value = updated
+        _environmentFlow.update { current ->
+            current.copy(
+                isKeyboardVisible = isVisible,
+                imeHeightFraction = clampedHeight,
+            )
         }
     }
 

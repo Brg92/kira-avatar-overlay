@@ -91,6 +91,7 @@ class PhotoReal2DRenderer @Inject constructor(
 
         val currentOnInteraction by rememberUpdatedState(onInteraction)
         val currentOnRenderEvent by rememberUpdatedState(onRenderEvent)
+        val currentPlaybackSpeedMultiplier by rememberUpdatedState(renderState.playbackSpeedMultiplier)
 
         val resolvedActionKey = activeManifest.resolveActionKey(renderState.actionId)
         val actionSpec = activeManifest.actions.getValue(resolvedActionKey)
@@ -178,9 +179,13 @@ class PhotoReal2DRenderer @Inject constructor(
                     return@LaunchedEffect
                 }
 
-                val frameDurationNs =
+                val baseFrameDurationNs =
                     (1_000_000_000L / activeManifest.effectiveFps(actionSpec)).coerceAtLeast(1L)
-                var nextFrameTimeNs = System.nanoTime() + frameDurationNs
+                fun currentFrameDurationNs(): Long =
+                    (baseFrameDurationNs / currentPlaybackSpeedMultiplier.coerceAtLeast(0.1f))
+                        .toLong()
+                        .coerceAtLeast(1L)
+                var nextFrameTimeNs = System.nanoTime() + currentFrameDurationNs()
                 when (actionSpec.playback) {
                     Playback.LOOP -> {
                         while (isActive) {
@@ -188,7 +193,7 @@ class PhotoReal2DRenderer @Inject constructor(
                             if (remainingNs > 0L) {
                                 delay((remainingNs / 1_000_000L).coerceAtLeast(1L))
                             }
-                            nextFrameTimeNs += frameDurationNs
+                            nextFrameTimeNs += currentFrameDurationNs()
                             frameIndex = (frameIndex + 1) % frames.size
                         }
                     }
@@ -202,7 +207,7 @@ class PhotoReal2DRenderer @Inject constructor(
                             if (remainingNs > 0L) {
                                 delay((remainingNs / 1_000_000L).coerceAtLeast(1L))
                             }
-                            nextFrameTimeNs += frameDurationNs
+                            nextFrameTimeNs += currentFrameDurationNs()
                             frameIndex++
                         }
                         val remainingNs = nextFrameTimeNs - System.nanoTime()

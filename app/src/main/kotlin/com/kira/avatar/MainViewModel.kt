@@ -82,16 +82,18 @@ class MainViewModel @Inject constructor(
         ) { hasOverlay, hasNotification, isRunning, isHidden ->
             listOf(hasOverlay, hasNotification, isRunning, isHidden)
         },
-        behaviorEngine.uiState.map { it.render.widthFraction }.distinctUntilChanged(),
+        behaviorEngine.uiState
+            .map { it.render.widthFraction to it.physics.walkSpeedMultiplier }
+            .distinctUntilChanged(),
         preferencesRepository.preferences.distinctUntilChanged(),
-    ) { flags, widthFraction, prefs ->
+    ) { flags, (widthFraction, walkSpeedMultiplier), prefs ->
         MainUiState(
             hasOverlayPermission = flags[0],
             hasNotificationPermission = flags[1],
             isOverlayRunning = flags[2],
             isHiddenAtEdge = flags[3],
             widthFraction = widthFraction,
-            walkSpeedMultiplier = prefs.walkSpeedMultiplier,
+            walkSpeedMultiplier = walkSpeedMultiplier,
             contextAwarenessEnabled = prefs.contextAwarenessEnabled,
         )
     }.stateIn(
@@ -99,6 +101,7 @@ class MainViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = MainUiState(
             widthFraction = behaviorEngine.uiState.value.render.widthFraction,
+            walkSpeedMultiplier = behaviorEngine.uiState.value.physics.walkSpeedMultiplier,
         ),
     )
 

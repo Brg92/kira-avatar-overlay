@@ -554,10 +554,25 @@ class DefaultAvatarBehaviorEngineTest {
         runCurrent()
         assertThat(engine.uiState.value.physics.normalizedY).isWithin(0.0001f).of(0.57f)
 
-        // Disabling context awareness restores full screen bounds for subsequent drags.
+        // Closing the keyboard restores the pre-IME vertical position.
+        envProvider.update(EnvironmentSnapshot(isKeyboardVisible = false, imeHeightFraction = 0f))
+        runCurrent()
+        assertThat(engine.uiState.value.physics.normalizedY).isWithin(0.0001f).of(0.85f)
+
+        // Re-open keyboard, then disable context awareness -> restores full bounds for subsequent drags.
+        envProvider.update(
+            EnvironmentSnapshot(
+                isKeyboardVisible = true,
+                imeHeightFraction = 0.40f,
+            ),
+        )
+        runCurrent()
+        assertThat(engine.uiState.value.physics.normalizedY).isWithin(0.0001f).of(0.57f)
+
         engine.setContextAwarenessEnabled(false)
+        assertThat(engine.uiState.value.physics.normalizedY).isWithin(0.0001f).of(0.85f)
         engine.onInteraction(AvatarInteraction.DragStart)
-        engine.onInteraction(AvatarInteraction.DragMove(deltaXNormalized = 0f, deltaYNormalized = 0.30f))
+        engine.onInteraction(AvatarInteraction.DragMove(deltaXNormalized = 0f, deltaYNormalized = 0.02f))
         engine.onInteraction(
             AvatarInteraction.DragEnd(
                 releasedXNormalized = engine.uiState.value.physics.normalizedX,
@@ -568,13 +583,52 @@ class DefaultAvatarBehaviorEngineTest {
     }
 
     @Test
-    fun updateWalkSpeedMultiplier_clampsToAllowedRange() = runTest {
-        val engine = createEngine()
+    fun updateWalkSpeedMultiplier_clampsToAllowedRange_andSyncsRenderPlaybackDuringWalk() = runTest {
+        val strategies = listOf(
+            IdleBehaviorStrategy(baseWeight = 0, durationRangeMs = 50L..50L),
+            WalkBehaviorStrategy(baseWeight = 100, durationRangeMs = 5_000L..5_000L),
+            DraggedBehaviorStrategy(),
+            EdgeHideBehaviorStrategy(),
+        )
+        val engine = createEngine(strategies = strategies, tickIntervalMs = 50L)
 
         engine.updateWalkSpeedMultiplier(0.1f)
         assertThat(engine.uiState.value.physics.walkSpeedMultiplier).isWithin(0.0001f).of(0.5f)
+        assertThat(engine.uiState.value.render.playbackSpeedMultiplier).isWithin(0.0001f).of(1.0f)
 
         engine.updateWalkSpeedMultiplier(3.0f)
         assertThat(engine.uiState.value.physics.walkSpeedMultiplier).isWithin(0.0001f).of(1.5f)
+
+        advanceTimeBy(100L)
+        runCurrent()
+        assertThat(engine.uiState.value.render.actionId).isEqualTo(BehaviorId.WALK)
+        assertThat(engine.uiState.value.render.playbackSpeedMultiplier).isWithin(0.0001f).of(1.5f)
+    }
+
+    @Test
+    fun contextAwarenessDisabled_ignoresNightRestThresholdReduction() = runTest {
+        val envProvider = StaticEnvironmentContextProvider(
+            EnvironmentSnapshot(timeOfDay = TimeBand.NIGHT),
+        )
+        val strategies = listOf(
+            IdleBehaviorStrategy(baseWeight = 100, durationRangeMs = 3_000L..3_000L),
+            WalkBehaviorStrategy(baseWeight = 0, durationRangeMs = 3_000L..3_000L),
+            LieDownBehaviorStrategy(),
+            SleepBehaviorStrategy(),
+            GetUpBehaviorStrategy(),
+            DraggedBehaviorStrategy(),
+            EdgeHideBehaviorStrategy(),
+        )
+        val engine = createEngine(
+            environmentProvider = envProvider,
+            strategies = strategies,
+            tickIntervalMs = 100L,
+            inactivityRestThresholdMs = 5_000L,
+        )
+        engine.setContextAwarenessEnabled(false)
+
+        advanceTimeBy(3_100L)
+        runCurrent()
+        assertThat(engine.uiState.value.render.actionId).isEqualTo(BehaviorId.IDLE)
     }
 }

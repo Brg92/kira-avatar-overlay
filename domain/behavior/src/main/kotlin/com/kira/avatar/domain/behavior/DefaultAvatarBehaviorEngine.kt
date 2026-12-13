@@ -65,6 +65,7 @@ class DefaultAvatarBehaviorEngine(
 
     private var screenBounds: ScreenBounds = initialBounds
     private var contextAwarenessEnabled: Boolean = true
+    private var preImeNormalizedY: Float? = null
     private val overlayActiveFlow = MutableStateFlow(initialOverlayActive)
     private var lastSuspendedState: Boolean = environmentProvider.environmentFlow.value.shouldSuspendLoop || !initialOverlayActive
     private var awakeInactivityMs: Long = 0L
@@ -124,20 +125,11 @@ class DefaultAvatarBehaviorEngine(
     override fun updateScreenBounds(bounds: ScreenBounds) {
         synchronized(stateLock) {
             screenBounds = bounds
+            preImeNormalizedY = null
             val env = environmentProvider.environmentFlow.value
-            val activeBounds = effectiveBounds(env)
             val state = _uiState.value
-            val physics = state.physics
-            if (physics.visibilityMode == VisibilityMode.HIDDEN_EDGE || physics.isDragging) {
-                return
-            }
-            val clampedX = activeBounds.clampX(physics.normalizedX)
-            val clampedY = activeBounds.clampY(physics.normalizedY)
-            if (clampedX != physics.normalizedX || clampedY != physics.normalizedY) {
-                val nextPhysics = physics.copy(
-                    normalizedX = clampedX,
-                    normalizedY = clampedY,
-                )
+            val nextPhysics = reconcileBounds(state.physics, env)
+            if (nextPhysics != state.physics) {
                 _uiState.value = state.copy(
                     physics = nextPhysics,
                     render = state.render.syncFrom(nextPhysics, env, overlayActiveFlow.value),
@@ -173,7 +165,11 @@ class DefaultAvatarBehaviorEngine(
             val state = _uiState.value
             if (state.physics.walkSpeedMultiplier != clamped) {
                 val nextPhysics = state.physics.copy(walkSpeedMultiplier = clamped)
-                _uiState.value = state.copy(physics = nextPhysics)
+                val env = environmentProvider.environmentFlow.value
+                _uiState.value = state.copy(
+                    physics = nextPhysics,
+                    render = state.render.syncFrom(nextPhysics, env, overlayActiveFlow.value),
+                )
             }
         }
     }
@@ -184,18 +180,12 @@ class DefaultAvatarBehaviorEngine(
             contextAwarenessEnabled = enabled
             val env = environmentProvider.environmentFlow.value
             val state = _uiState.value
-            val physics = state.physics
-            if (physics.visibilityMode != VisibilityMode.HIDDEN_EDGE && !physics.isDragging) {
-                val activeBounds = effectiveBounds(env)
-                val clampedX = activeBounds.clampX(physics.normalizedX)
-                val clampedY = activeBounds.clampY(physics.normalizedY)
-                if (clampedX != physics.normalizedX || clampedY != physics.normalizedY) {
-                    val nextPhysics = physics.copy(normalizedX = clampedX, normalizedY = clampedY)
-                    _uiState.value = state.copy(
-                        physics = nextPhysics,
-                        render = state.render.syncFrom(nextPhysics, env, overlayActiveFlow.value),
-                    )
-                }
+            val nextPhysics = reconcileBounds(state.physics, env)
+            if (nextPhysics != state.physics) {
+                _uiState.value = state.copy(
+                    physics = nextPhysics,
+                    render = state.render.syncFrom(nextPhysics, env, overlayActiveFlow.value),
+                )
             }
         }
     }
@@ -229,24 +219,9 @@ class DefaultAvatarBehaviorEngine(
                     }
                     lastSuspendedState = isSuspendedNow
                     val state = _uiState.value
-                    val syncedRender = state.render.syncFrom(state.physics, snapshot, active)
-                    val physics = state.physics
-                    val activeBounds = effectiveBounds(snapshot)
-                    val clampedPhysics = if (
-                        physics.visibilityMode != VisibilityMode.HIDDEN_EDGE &&
-                        !physics.isDragging
-                    ) {
-                        val clampedX = activeBounds.clampX(physics.normalizedX)
-                        val clampedY = activeBounds.clampY(physics.normalizedY)
-                        if (clampedX != physics.normalizedX || clampedY != physics.normalizedY) {
-                            physics.copy(normalizedX = clampedX, normalizedY = clampedY)
-                        } else {
-                            physics
-                        }
-                    } else {
-                        physics
-                    }
-                    if (syncedRender != state.render || clampedPhysics != physics) {
+                    val clampedPhysics = reconcileBounds(state.physics, snapshot)
+                    val syncedRender = state.render.syncFrom(clampedPhysics, snapshot, active)
+                    if (syncedRender != state.render || clampedPhysics != state.physics) {
                         _uiState.value = state.copy(
                             physics = clampedPhysics,
                             render = syncedRender,
@@ -454,6 +429,33 @@ class DefaultAvatarBehaviorEngine(
             )
         }
 
+    private fun reconcileBounds(
+        physics: AvatarPhysicsState,
+        env: EnvironmentSnapshot,
+    ): AvatarPhysicsState {
+        if (physics.visibilityMode == VisibilityMode.HIDDEN_EDGE || physics.isDragging) {
+            return physics
+        }
+        val activeBounds = effectiveBounds(env)
+        val clampedX = activeBounds.clampX(physics.normalizedX)
+        val imeActive = contextAwarenessEnabled && env.isKeyboardVisible
+        val clampedY = if (imeActive) {
+            val imeY = activeBounds.clampY(physics.normalizedY)
+            if (imeY < physics.normalizedY && preImeNormalizedY == null) {
+                preImeNormalizedY = physics.normalizedY
+            }
+            imeY
+        } else {
+            val restoredY = preImeNormalizedY?.also { preImeNormalizedY = null } ?: physics.normalizedY
+            activeBounds.clampY(restoredY)
+        }
+        return if (clampedX != physics.normalizedX || clampedY != physics.normalizedY) {
+            physics.copy(normalizedX = clampedX, normalizedY = clampedY)
+        } else {
+            physics
+        }
+    }
+
     private fun effectiveBounds(env: EnvironmentSnapshot): ScreenBounds {
         if (!contextAwarenessEnabled || !env.isKeyboardVisible) {
             return screenBounds
@@ -527,6 +529,7 @@ class DefaultAvatarBehaviorEngine(
                 return
             }
             awakeInactivityMs = 0L
+            preImeNormalizedY = null
             val nextPhysics = createBehaviorPhysics(
                 base = physics.copy(isDragging = true, velocityX = 0f),
                 behaviorId = BehaviorId.DRAGGED,
@@ -714,6 +717,11 @@ class DefaultAvatarBehaviorEngine(
         actionInstance = physics.actionInstance,
         facingDirection = physics.facingDirection,
         widthFraction = physics.widthFraction,
+        playbackSpeedMultiplier = if (physics.activeBehavior == BehaviorId.WALK) {
+            physics.walkSpeedMultiplier
+        } else {
+            AvatarPreferences.DEFAULT_WALK_SPEED_MULTIPLIER
+        },
         visibilityMode = physics.visibilityMode,
         isAnimating = isOverlayActive &&
             physics.visibilityMode == VisibilityMode.VISIBLE &&
