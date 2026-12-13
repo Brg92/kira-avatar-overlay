@@ -33,6 +33,7 @@ dependencies {
 
     implementation(project(":core:model"))
     implementation(project(":core:common"))
+    implementation(project(":domain:environment"))
     implementation(project(":domain:behavior"))
     implementation(project(":rendering:api"))
 

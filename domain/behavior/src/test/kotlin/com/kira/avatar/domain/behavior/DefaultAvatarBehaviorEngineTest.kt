@@ -532,4 +532,49 @@ class DefaultAvatarBehaviorEngineTest {
         runCurrent()
         assertThat(engine.uiState.value.render.actionId).isEqualTo(BehaviorId.LIE_DOWN)
     }
+
+    @Test
+    fun keyboardVisible_clampsVerticalPositionAboveIme_andRespectsContextToggle() = runTest {
+        val envProvider = StaticEnvironmentContextProvider(EnvironmentSnapshot())
+        val engine = createEngine(
+            initialBounds = ScreenBounds(minX = 0.10f, maxX = 0.90f, minY = 0.15f, maxY = 0.95f),
+            environmentProvider = envProvider,
+            tickIntervalMs = 50L,
+        )
+
+        assertThat(engine.uiState.value.physics.normalizedY).isWithin(0.0001f).of(0.85f)
+
+        // Keyboard opens covering bottom 40% -> safe maxY = 1 - 0.40 - 0.03 = 0.57.
+        envProvider.update(
+            EnvironmentSnapshot(
+                isKeyboardVisible = true,
+                imeHeightFraction = 0.40f,
+            ),
+        )
+        runCurrent()
+        assertThat(engine.uiState.value.physics.normalizedY).isWithin(0.0001f).of(0.57f)
+
+        // Disabling context awareness restores full screen bounds for subsequent drags.
+        engine.setContextAwarenessEnabled(false)
+        engine.onInteraction(AvatarInteraction.DragStart)
+        engine.onInteraction(AvatarInteraction.DragMove(deltaXNormalized = 0f, deltaYNormalized = 0.30f))
+        engine.onInteraction(
+            AvatarInteraction.DragEnd(
+                releasedXNormalized = engine.uiState.value.physics.normalizedX,
+                releasedYNormalized = engine.uiState.value.physics.normalizedY,
+            ),
+        )
+        assertThat(engine.uiState.value.physics.normalizedY).isWithin(0.0001f).of(0.87f)
+    }
+
+    @Test
+    fun updateWalkSpeedMultiplier_clampsToAllowedRange() = runTest {
+        val engine = createEngine()
+
+        engine.updateWalkSpeedMultiplier(0.1f)
+        assertThat(engine.uiState.value.physics.walkSpeedMultiplier).isWithin(0.0001f).of(0.5f)
+
+        engine.updateWalkSpeedMultiplier(3.0f)
+        assertThat(engine.uiState.value.physics.walkSpeedMultiplier).isWithin(0.0001f).of(1.5f)
+    }
 }

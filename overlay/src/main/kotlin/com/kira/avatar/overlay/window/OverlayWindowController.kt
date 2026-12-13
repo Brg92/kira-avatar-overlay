@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.kira.avatar.core.common.DispatcherProvider
 import com.kira.avatar.core.common.NormalizedMath
 import com.kira.avatar.core.model.AvatarInteraction
@@ -34,6 +36,7 @@ import com.kira.avatar.core.model.AvatarPhysicsState
 import com.kira.avatar.core.model.ScreenBounds
 import com.kira.avatar.core.model.VisibilityMode
 import com.kira.avatar.domain.behavior.AvatarBehaviorEngine
+import com.kira.avatar.domain.environment.ImeVisibilityObserver
 import com.kira.avatar.overlay.service.OverlayLifecycleOwner
 import com.kira.avatar.rendering.api.AvatarRenderer
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -55,6 +58,7 @@ class OverlayWindowController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val avatarRenderer: AvatarRenderer,
     private val behaviorEngine: AvatarBehaviorEngine,
+    private val imeVisibilityObserver: ImeVisibilityObserver,
     private val dispatcherProvider: DispatcherProvider,
 ) {
 
@@ -132,6 +136,20 @@ class OverlayWindowController @Inject constructor(
                 View.VISIBLE
             }
             owner.attachTo(this)
+            ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+                val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+                val imeBottomPx = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                val heightFraction = if (imeVisible && displayHeightPx > 0) {
+                    (imeBottomPx.toFloat() / displayHeightPx.toFloat()).coerceIn(0f, 0.85f)
+                } else {
+                    0f
+                }
+                imeVisibilityObserver.onImeVisibilityChanged(
+                    isVisible = imeVisible,
+                    heightFraction = heightFraction,
+                )
+                insets
+            }
             setContent {
                 val uiState by behaviorEngine.uiState.collectAsState()
                 val localView = LocalView.current
@@ -244,9 +262,11 @@ class OverlayWindowController @Inject constructor(
 
         val view = composeView
         if (view != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(view, null)
             runCatching { windowManager.removeViewImmediate(view) }
             composeView = null
         }
+        imeVisibilityObserver.onImeVisibilityChanged(isVisible = false, heightFraction = 0f)
 
         lifecycleOwner?.apply {
             onPause()

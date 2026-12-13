@@ -112,6 +112,12 @@ interface AvatarBehaviorEngine {
     /** Updates the configured proportional width fraction (`0.12f..0.30f`). */
     fun updateWidthFraction(widthFraction: Float)
 
+    /** Updates the user-configured walk speed multiplier (`0.5f..1.5f`). */
+    fun updateWalkSpeedMultiplier(multiplier: Float)
+
+    /** Enables or disables contextual behavior adaptation (time-of-day, charging, IME). */
+    fun setContextAwarenessEnabled(enabled: Boolean)
+
     /** Notifies the engine whether the overlay window is currently attached and active. */
     fun setOverlayActive(active: Boolean)
 }

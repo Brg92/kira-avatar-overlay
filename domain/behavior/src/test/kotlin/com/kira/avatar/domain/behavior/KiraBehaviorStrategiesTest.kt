@@ -105,4 +105,27 @@ class KiraBehaviorStrategiesTest {
         assertThat(walk.effectiveWeight(nightCharging)).isLessThan(walk.effectiveWeight(day))
         assertThat(idle.effectiveWeight(nightCharging)).isGreaterThan(walk.effectiveWeight(nightCharging))
     }
+
+    @Test
+    fun walkStrategy_appliesWalkSpeedMultiplier() {
+        val walk = WalkBehaviorStrategy()
+        val bounds = ScreenBounds(minX = 0.08f, maxX = 0.92f)
+        val baseState = AvatarPhysicsState(
+            normalizedX = 0.50f,
+            facingDirection = Direction.RIGHT,
+            widthFraction = 0.20f,
+            walkSpeedMultiplier = 1.0f,
+            activeBehavior = BehaviorId.WALK,
+        )
+        val fastState = baseState.copy(walkSpeedMultiplier = 1.5f)
+        val slowState = baseState.copy(walkSpeedMultiplier = 0.5f)
+
+        val baseDelta = walk.onTick(1_000L, baseState, bounds).normalizedX - baseState.normalizedX
+        val fastDelta = walk.onTick(1_000L, fastState, bounds).normalizedX - fastState.normalizedX
+        val slowDelta = walk.onTick(1_000L, slowState, bounds).normalizedX - slowState.normalizedX
+
+        assertThat(baseDelta).isWithin(0.0001f).of(0.12f)
+        assertThat(fastDelta).isWithin(0.0001f).of(0.18f)
+        assertThat(slowDelta).isWithin(0.0001f).of(0.06f)
+    }
 }

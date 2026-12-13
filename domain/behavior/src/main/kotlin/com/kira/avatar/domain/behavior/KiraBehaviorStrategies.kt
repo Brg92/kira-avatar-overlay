@@ -110,7 +110,7 @@ class WalkBehaviorStrategy(
         }
 
         val effectiveSpeedPerSec = speedNormalizedPerSec
-            ?: (speedInSpriteWidthsPerSec * currentState.widthFraction)
+            ?: (speedInSpriteWidthsPerSec * currentState.widthFraction * currentState.walkSpeedMultiplier)
         val dtSec = deltaTimeMs / 1_000f
         val directionSign = if (currentState.facingDirection == Direction.RIGHT) 1f else -1f
         val rawNextX = currentState.normalizedX + directionSign * effectiveSpeedPerSec * dtSec
