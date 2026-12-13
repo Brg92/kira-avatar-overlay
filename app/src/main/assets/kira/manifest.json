@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "character": "kira",
+  "canvas": { "width": 380, "height": 380 },
+  "anchor": "BOTTOM_CENTER",
+  "baseDirection": "RIGHT",
+  "defaultFps": 12,
+  "fileNamePattern": "kira_{action}_{index:03d}.webp",
+  "actions": {
+    "idle": {
+      "folder": "idle",
+      "frameCount": 34,
+      "fps": 12,
+      "playback": "LOOP"
+    },
+    "walk": {
+      "folder": "walk",
+      "frameCount": 13,
+      "fps": 24,
+      "playback": "LOOP"
+    },
+    "tap_reaction": {
+      "folder": "tap_reaction",
+      "frameCount": 24,
+      "fps": 12,
+      "playback": "ONCE",
+      "next": "idle"
+    },
+    "roll_over": {
+      "folder": "roll_over",
+      "frameCount": 28,
+      "fps": 12,
+      "playback": "ONCE",
+      "next": "get_up"
+    },
+    "lie_down": {
+      "folder": "lie_down",
+      "frameCount": 61,
+      "fps": 12,
+      "playback": "ONCE",
+      "next": "sleep"
+    },
+    "sleep": {
+      "folder": "sleep",
+      "frameCount": 24,
+      "fps": 12,
+      "playback": "LOOP"
+    },
+    "get_up": {
+      "folder": "get_up",
+      "frameCount": 10,
+      "fps": 12,
+      "playback": "ONCE",
+      "next": "idle"
+    }
+  }
+}

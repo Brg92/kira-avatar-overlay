@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.kira.avatar.core.model.AvatarInteraction
 import com.kira.avatar.core.model.AvatarRenderState
+import com.kira.avatar.core.model.RenderEvent
 import com.kira.avatar.rendering.api.AvatarRenderer
 
 /**
@@ -18,6 +19,7 @@ class Realistic3DRenderer : AvatarRenderer {
     override fun Render(
         renderState: AvatarRenderState,
         onInteraction: (AvatarInteraction) -> Unit,
+        onRenderEvent: (RenderEvent) -> Unit,
         modifier: Modifier,
     ) {
         error("Realistic3DRenderer is reserved for Phase 2.")

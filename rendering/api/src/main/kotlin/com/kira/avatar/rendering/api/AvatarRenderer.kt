@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.kira.avatar.core.model.AvatarInteraction
 import com.kira.avatar.core.model.AvatarRenderState
+import com.kira.avatar.core.model.RenderEvent
 
 /**
  * Technology-agnostic rendering contract for the Kira avatar.
@@ -15,8 +16,9 @@ import com.kira.avatar.core.model.AvatarRenderState
 interface AvatarRenderer {
 
     /**
-     * Renders the avatar according to [renderState] and dispatches local tap interactions via
-     * [onInteraction].
+     * Renders the avatar according to [renderState], dispatches local tap interactions via
+     * [onInteraction], and emits renderer lifecycle events (such as [RenderEvent.AnimationFinished])
+     * via [onRenderEvent].
      *
      * Screen-space drag tracking and pixel-to-normalized coordinate conversion are handled by the
      * overlay window container via [modifier] so movement physics remain completely agnostic to 2D
@@ -27,6 +29,7 @@ interface AvatarRenderer {
     fun Render(
         renderState: AvatarRenderState,
         onInteraction: (AvatarInteraction) -> Unit,
+        onRenderEvent: (RenderEvent) -> Unit,
         modifier: Modifier,
     )
 }
@@ -41,10 +44,12 @@ interface AvatarRenderer {
 fun AvatarRenderer.Render(
     renderState: AvatarRenderState,
     onInteraction: (AvatarInteraction) -> Unit,
+    onRenderEvent: (RenderEvent) -> Unit = {},
 ) {
     Render(
         renderState = renderState,
         onInteraction = onInteraction,
+        onRenderEvent = onRenderEvent,
         modifier = Modifier,
     )
 }

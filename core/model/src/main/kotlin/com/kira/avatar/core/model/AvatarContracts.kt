@@ -16,7 +16,10 @@ value class BehaviorId(val value: String) {
         val IDLE = BehaviorId("idle")
         val WALK = BehaviorId("walk")
         val TAP_REACTION = BehaviorId("tap_reaction")
+        val ROLL_OVER = BehaviorId("roll_over")
+        val LIE_DOWN = BehaviorId("lie_down")
         val SLEEP = BehaviorId("sleep")
+        val GET_UP = BehaviorId("get_up")
         val DRAGGED = BehaviorId("dragged")
         val EDGE_HIDE = BehaviorId("edge_hide")
     }
@@ -30,6 +33,7 @@ enum class BehaviorCategory {
     LOCOMOTION,
     REACTION,
     REST,
+    TRANSITION,
     SYSTEM,
 }
 

@@ -1,7 +1,11 @@
 package com.kira.avatar.di
 
+import com.kira.avatar.core.common.Clock
 import com.kira.avatar.domain.behavior.AvatarBehaviorEngine
 import com.kira.avatar.domain.behavior.DefaultAvatarBehaviorEngine
+import com.kira.avatar.domain.environment.EnvironmentContextProvider
+import com.kira.avatar.environment.AndroidEnvironmentContextProvider
+import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -10,17 +14,29 @@ import kotlinx.coroutines.CoroutineScope
 import javax.inject.Singleton
 
 /**
- * Hilt module providing the singleton [AvatarBehaviorEngine] instance.
+ * Hilt module providing the singleton [EnvironmentContextProvider] and [AvatarBehaviorEngine].
  */
 @Module
 @InstallIn(SingletonComponent::class)
-object BehaviorModule {
+abstract class BehaviorModule {
 
-    @Provides
+    @Binds
     @Singleton
-    fun provideAvatarBehaviorEngine(
-        @ApplicationScope applicationScope: CoroutineScope,
-    ): AvatarBehaviorEngine = DefaultAvatarBehaviorEngine(
-        scope = applicationScope,
-    )
+    abstract fun bindEnvironmentContextProvider(
+        impl: AndroidEnvironmentContextProvider,
+    ): EnvironmentContextProvider
+
+    companion object {
+        @Provides
+        @Singleton
+        fun provideAvatarBehaviorEngine(
+            @ApplicationScope applicationScope: CoroutineScope,
+            clock: Clock,
+            environmentProvider: EnvironmentContextProvider,
+        ): AvatarBehaviorEngine = DefaultAvatarBehaviorEngine(
+            scope = applicationScope,
+            clock = clock,
+            environmentProvider = environmentProvider,
+        )
+    }
 }

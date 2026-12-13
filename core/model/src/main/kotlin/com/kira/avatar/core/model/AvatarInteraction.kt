@@ -1,6 +1,28 @@
 package com.kira.avatar.core.model
 
 /**
+ * Coarse interaction categories used by behavior strategies to declare interruption rules.
+ */
+enum class AvatarInteractionType {
+    SINGLE_TAP,
+    DOUBLE_TAP,
+    DRAG,
+}
+
+/**
+ * Events emitted by an [AvatarRenderer] back to the behavioral engine.
+ *
+ * This is the only feedback channel from rendering to domain and carries no pixel or frame data.
+ */
+sealed interface RenderEvent {
+    /** Emitted once when a non-looping animation reaches its last frame. */
+    data class AnimationFinished(
+        val actionId: BehaviorId,
+        val actionInstance: Long,
+    ) : RenderEvent
+}
+
+/**
  * User interactions captured by the overlay surface and dispatched to the behavioral engine.
  */
 sealed interface AvatarInteraction {
