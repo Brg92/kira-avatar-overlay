@@ -9,7 +9,7 @@
   "actions": {
     "idle": {
       "folder": "idle",
-      "frameCount": 34,
+      "frameCount": 26,
       "fps": 12,
       "playback": "LOOP"
     },
@@ -50,9 +50,8 @@
     },
     "get_up": {
       "folder": "get_up",
-      "facing": "LEFT",
-      "frameCount": 10,
-      "fps": 12,
+      "frameCount": 31,
+      "fps": 24,
       "playback": "ONCE",
       "next": "idle"
     }
