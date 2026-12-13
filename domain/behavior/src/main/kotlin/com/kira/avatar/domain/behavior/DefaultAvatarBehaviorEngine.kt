@@ -735,7 +735,7 @@ class DefaultAvatarBehaviorEngine(
     }
 
     companion object {
-        const val DEFAULT_TICK_INTERVAL_MS = 33L
+        const val DEFAULT_TICK_INTERVAL_MS = 16L
         const val DEFAULT_INACTIVITY_REST_THRESHOLD_MS = 45_000L
         private const val MAX_TICK_DELTA_MS = 250L
         private const val FACING_DEADZONE = 0.001f
