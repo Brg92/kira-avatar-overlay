@@ -99,6 +99,7 @@ class OverlayWindowController @Inject constructor(
     fun attach() {
         if (composeView != null) return
 
+        behaviorEngine.setOverlayActive(true)
         refreshDisplayMetrics()
         overlayContext.registerComponentCallbacks(configurationCallbacks)
 
@@ -210,6 +211,7 @@ class OverlayWindowController @Inject constructor(
                     avatarRenderer.Render(
                         renderState = uiState.render,
                         onInteraction = behaviorEngine::onInteraction,
+                        onRenderEvent = behaviorEngine::onRenderEvent,
                         modifier = Modifier,
                     )
                 }
@@ -234,6 +236,7 @@ class OverlayWindowController @Inject constructor(
     }
 
     fun detach() {
+        behaviorEngine.setOverlayActive(false)
         stateJob?.cancel()
         stateJob = null
         observationScope?.cancel()
