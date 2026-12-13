@@ -37,6 +37,8 @@ class KiraApplication : Application() {
         applicationScope.launch {
             val initialPrefs = preferencesRepository.preferences.first()
             behaviorEngine.updateWidthFraction(initialPrefs.widthFraction)
+            behaviorEngine.updateWalkSpeedMultiplier(initialPrefs.walkSpeedMultiplier)
+            behaviorEngine.setContextAwarenessEnabled(initialPrefs.contextAwarenessEnabled)
         }
         applicationScope.launch {
             overlayServiceController.isRunning

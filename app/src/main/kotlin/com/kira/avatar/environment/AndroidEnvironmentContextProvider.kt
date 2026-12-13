@@ -9,6 +9,7 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.kira.avatar.domain.environment.EnvironmentContextProvider
 import com.kira.avatar.domain.environment.EnvironmentSnapshot
+import com.kira.avatar.domain.environment.ImeVisibilityObserver
 import com.kira.avatar.domain.environment.TimeBand
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +26,7 @@ import javax.inject.Singleton
 @Singleton
 class AndroidEnvironmentContextProvider @Inject constructor(
     @ApplicationContext private val context: Context,
-) : EnvironmentContextProvider {
+) : EnvironmentContextProvider, ImeVisibilityObserver {
 
     private val powerManager: PowerManager? = context.getSystemService(PowerManager::class.java)
 
@@ -76,6 +77,18 @@ class AndroidEnvironmentContextProvider @Inject constructor(
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+    }
+
+    override fun onImeVisibilityChanged(isVisible: Boolean, heightFraction: Float) {
+        val current = _environmentFlow.value
+        val clampedHeight = if (isVisible) heightFraction.coerceIn(0f, 0.85f) else 0f
+        val updated = current.copy(
+            isKeyboardVisible = isVisible,
+            imeHeightFraction = clampedHeight,
+        )
+        if (updated != current) {
+            _environmentFlow.value = updated
+        }
     }
 
     private fun readCurrentSnapshot(): EnvironmentSnapshot {

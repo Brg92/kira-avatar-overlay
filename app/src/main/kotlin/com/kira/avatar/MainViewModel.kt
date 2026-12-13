@@ -2,6 +2,7 @@ package com.kira.avatar
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kira.avatar.core.model.AvatarPreferences
 import com.kira.avatar.core.model.AvatarRenderState
 import com.kira.avatar.data.AvatarPreferencesRepository
 import com.kira.avatar.domain.behavior.AvatarBehaviorEngine
@@ -31,6 +32,8 @@ data class MainUiState(
     val isOverlayRunning: Boolean = false,
     val isHiddenAtEdge: Boolean = false,
     val widthFraction: Float = AvatarRenderState.DEFAULT_WIDTH_FRACTION,
+    val walkSpeedMultiplier: Float = AvatarPreferences.DEFAULT_WALK_SPEED_MULTIPLIER,
+    val contextAwarenessEnabled: Boolean = true,
 )
 
 @HiltViewModel
@@ -46,31 +49,50 @@ class MainViewModel @Inject constructor(
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
+    private val pendingWalkSpeedPersistence = MutableSharedFlow<Float>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
 
     init {
         @OptIn(FlowPreview::class)
         viewModelScope.launch {
             pendingWidthPersistence
-                .debounce(WIDTH_PERSIST_DEBOUNCE_MS)
+                .debounce(SLIDER_PERSIST_DEBOUNCE_MS)
                 .collectLatest { fraction ->
                     preferencesRepository.setWidthFraction(fraction)
+                }
+        }
+        @OptIn(FlowPreview::class)
+        viewModelScope.launch {
+            pendingWalkSpeedPersistence
+                .debounce(SLIDER_PERSIST_DEBOUNCE_MS)
+                .collectLatest { multiplier ->
+                    preferencesRepository.setWalkSpeedMultiplier(multiplier)
                 }
         }
     }
 
     val uiState: StateFlow<MainUiState> = combine(
-        overlayPermissionGranted,
-        notificationPermissionGranted,
-        overlayController.isRunning,
-        overlayController.isHiddenAtEdge,
+        combine(
+            overlayPermissionGranted,
+            notificationPermissionGranted,
+            overlayController.isRunning,
+            overlayController.isHiddenAtEdge,
+        ) { hasOverlay, hasNotification, isRunning, isHidden ->
+            listOf(hasOverlay, hasNotification, isRunning, isHidden)
+        },
         behaviorEngine.uiState.map { it.render.widthFraction }.distinctUntilChanged(),
-    ) { hasOverlay, hasNotification, isRunning, isHidden, widthFraction ->
+        preferencesRepository.preferences.distinctUntilChanged(),
+    ) { flags, widthFraction, prefs ->
         MainUiState(
-            hasOverlayPermission = hasOverlay,
-            hasNotificationPermission = hasNotification,
-            isOverlayRunning = isRunning,
-            isHiddenAtEdge = isHidden,
+            hasOverlayPermission = flags[0],
+            hasNotificationPermission = flags[1],
+            isOverlayRunning = flags[2],
+            isHiddenAtEdge = flags[3],
             widthFraction = widthFraction,
+            walkSpeedMultiplier = prefs.walkSpeedMultiplier,
+            contextAwarenessEnabled = prefs.contextAwarenessEnabled,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -117,7 +139,26 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    fun updateWalkSpeedMultiplier(multiplier: Float) {
+        behaviorEngine.updateWalkSpeedMultiplier(multiplier)
+        pendingWalkSpeedPersistence.tryEmit(behaviorEngine.uiState.value.physics.walkSpeedMultiplier)
+    }
+
+    fun commitWalkSpeedMultiplier() {
+        val current = behaviorEngine.uiState.value.physics.walkSpeedMultiplier
+        viewModelScope.launch {
+            preferencesRepository.setWalkSpeedMultiplier(current)
+        }
+    }
+
+    fun setContextAwarenessEnabled(enabled: Boolean) {
+        behaviorEngine.setContextAwarenessEnabled(enabled)
+        viewModelScope.launch {
+            preferencesRepository.setContextAwarenessEnabled(enabled)
+        }
+    }
+
     private companion object {
-        const val WIDTH_PERSIST_DEBOUNCE_MS = 250L
+        const val SLIDER_PERSIST_DEBOUNCE_MS = 250L
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kira.avatar.core.model.AvatarPreferences
 import com.kira.avatar.core.model.AvatarRenderState
 import dagger.hilt.android.AndroidEntryPoint
 import kotlin.math.roundToInt
@@ -82,6 +84,9 @@ class MainActivity : ComponentActivity() {
                     onHideAvatar = viewModel::hideAvatar,
                     onWidthFractionChange = viewModel::updateWidthFraction,
                     onWidthFractionChangeFinished = viewModel::commitWidthFraction,
+                    onWalkSpeedChange = viewModel::updateWalkSpeedMultiplier,
+                    onWalkSpeedChangeFinished = viewModel::commitWalkSpeedMultiplier,
+                    onContextAwarenessChange = viewModel::setContextAwarenessEnabled,
                 )
             }
         }
@@ -128,6 +133,9 @@ private fun KiraControlScreen(
     onHideAvatar: () -> Unit,
     onWidthFractionChange: (Float) -> Unit,
     onWidthFractionChangeFinished: () -> Unit,
+    onWalkSpeedChange: (Float) -> Unit,
+    onWalkSpeedChangeFinished: () -> Unit,
+    onContextAwarenessChange: (Boolean) -> Unit,
 ) {
     Scaffold { innerPadding ->
         Column(
@@ -162,6 +170,13 @@ private fun KiraControlScreen(
                 onHideAvatar = onHideAvatar,
                 onWidthFractionChange = onWidthFractionChange,
                 onWidthFractionChangeFinished = onWidthFractionChangeFinished,
+            )
+
+            BehaviorSettingsCard(
+                uiState = uiState,
+                onWalkSpeedChange = onWalkSpeedChange,
+                onWalkSpeedChangeFinished = onWalkSpeedChangeFinished,
+                onContextAwarenessChange = onContextAwarenessChange,
             )
         }
     }
@@ -325,6 +340,71 @@ private fun OverlayControlsCard(
                 onValueChangeFinished = onWidthFractionChangeFinished,
                 valueRange = AvatarRenderState.MIN_WIDTH_FRACTION..AvatarRenderState.MAX_WIDTH_FRACTION,
             )
+        }
+    }
+}
+
+@Composable
+private fun BehaviorSettingsCard(
+    uiState: MainUiState,
+    onWalkSpeedChange: (Float) -> Unit,
+    onWalkSpeedChangeFinished: () -> Unit,
+    onContextAwarenessChange: (Boolean) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.behavior_section_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+
+            val speedPercent = (uiState.walkSpeedMultiplier * 100f).roundToInt()
+            Text(
+                text = stringResource(R.string.walk_speed_slider_label, speedPercent),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Slider(
+                value = uiState.walkSpeedMultiplier,
+                onValueChange = onWalkSpeedChange,
+                onValueChangeFinished = onWalkSpeedChangeFinished,
+                valueRange =
+                    AvatarPreferences.MIN_WALK_SPEED_MULTIPLIER..AvatarPreferences.MAX_WALK_SPEED_MULTIPLIER,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.context_awareness_title),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Text(
+                        text = stringResource(R.string.context_awareness_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = uiState.contextAwarenessEnabled,
+                    onCheckedChange = onContextAwarenessChange,
+                )
+            }
         }
     }
 }

@@ -4,6 +4,7 @@ import com.kira.avatar.core.common.Clock
 import com.kira.avatar.domain.behavior.AvatarBehaviorEngine
 import com.kira.avatar.domain.behavior.DefaultAvatarBehaviorEngine
 import com.kira.avatar.domain.environment.EnvironmentContextProvider
+import com.kira.avatar.domain.environment.ImeVisibilityObserver
 import com.kira.avatar.environment.AndroidEnvironmentContextProvider
 import dagger.Binds
 import dagger.Module
@@ -25,6 +26,12 @@ abstract class BehaviorModule {
     abstract fun bindEnvironmentContextProvider(
         impl: AndroidEnvironmentContextProvider,
     ): EnvironmentContextProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindImeVisibilityObserver(
+        impl: AndroidEnvironmentContextProvider,
+    ): ImeVisibilityObserver
 
     companion object {
         @Provides
