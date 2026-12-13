@@ -1,82 +1,143 @@
 package com.kira.avatar.domain.behavior
 
+import com.kira.avatar.core.common.Clock
+import com.kira.avatar.core.common.SystemClock
 import com.kira.avatar.core.model.AvatarInteraction
+import com.kira.avatar.core.model.AvatarInteractionType
 import com.kira.avatar.core.model.AvatarPhysicsState
 import com.kira.avatar.core.model.AvatarRenderState
 import com.kira.avatar.core.model.BehaviorId
 import com.kira.avatar.core.model.Direction
+import com.kira.avatar.core.model.RenderEvent
 import com.kira.avatar.core.model.ScreenBounds
 import com.kira.avatar.core.model.VisibilityMode
+import com.kira.avatar.domain.environment.EnvironmentContextProvider
+import com.kira.avatar.domain.environment.EnvironmentSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.random.Random
 
 /**
- * Interactive [AvatarBehaviorEngine] implementation handling user gestures (`SingleTap`,
- * `DoubleTap`, `Drag*`), lateral edge dismissal, and recall transitions.
- *
- * Milestone 2 extends this engine with autonomous weighted behavior scheduling and physics ticks.
+ * Fallback [EnvironmentContextProvider] emitting a default [EnvironmentSnapshot] for unit tests
+ * or standalone usage where no platform context provider is supplied.
+ */
+class StaticEnvironmentContextProvider(
+    initialSnapshot: EnvironmentSnapshot = EnvironmentSnapshot(),
+) : EnvironmentContextProvider {
+    private val _environmentFlow = MutableStateFlow(initialSnapshot)
+    override val environmentFlow: StateFlow<EnvironmentSnapshot> = _environmentFlow.asStateFlow()
+
+    fun update(snapshot: EnvironmentSnapshot) {
+        _environmentFlow.value = snapshot
+    }
+}
+
+/**
+ * Strategy-driven [AvatarBehaviorEngine] implementation managing autonomous weighted behaviors,
+ * one-shot animation chains, physics ticks, safety timeouts, screen boundary clamping, and
+ * screen-off / edge-hidden loop suspension.
  */
 class DefaultAvatarBehaviorEngine(
     private val scope: CoroutineScope,
     initialBounds: ScreenBounds = ScreenBounds(),
+    private val clock: Clock = SystemClock(),
+    private val environmentProvider: EnvironmentContextProvider = StaticEnvironmentContextProvider(),
+    strategies: List<DogBehaviorStrategy> = defaultKiraBehaviorStrategies(),
+    private val random: Random = Random.Default,
+    private val tickIntervalMs: Long = DEFAULT_TICK_INTERVAL_MS,
+    private val inactivityRestThresholdMs: Long = DEFAULT_INACTIVITY_REST_THRESHOLD_MS,
+    initialOverlayActive: Boolean = false,
 ) : AvatarBehaviorEngine {
 
-    private val _uiState = MutableStateFlow(AvatarUiState())
-    override val uiState: StateFlow<AvatarUiState> = _uiState.asStateFlow()
+    private val strategyMap: Map<BehaviorId, DogBehaviorStrategy> = strategies.associateBy { it.id }
+    private val stateLock = Any()
 
     private var screenBounds: ScreenBounds = initialBounds
-    private var reactionResetJob: Job? = null
+    private val overlayActiveFlow = MutableStateFlow(initialOverlayActive)
+    private var lastSuspendedState: Boolean = environmentProvider.environmentFlow.value.shouldSuspendLoop || !initialOverlayActive
+    private var awakeInactivityMs: Long = 0L
+    private var lastTickTimeMs: Long = clock.monotonicTimeMs()
+
+    private val _uiState: MutableStateFlow<AvatarUiState>
+    override val uiState: StateFlow<AvatarUiState>
+
+    private var environmentJob: Job? = null
+    private var tickJob: Job? = null
+
+    init {
+        val env = environmentProvider.environmentFlow.value
+        val initialPhysics = createBehaviorPhysics(
+            base = AvatarPhysicsState(
+                normalizedX = initialBounds.clampX(0.5f),
+                normalizedY = initialBounds.clampY(0.85f),
+            ),
+            behaviorId = BehaviorId.IDLE,
+            incrementInstance = false,
+        )
+        val initialRender = AvatarRenderState().syncFrom(initialPhysics, env, initialOverlayActive)
+        _uiState = MutableStateFlow(AvatarUiState(physics = initialPhysics, render = initialRender))
+        uiState = _uiState.asStateFlow()
+
+        startEnvironmentObservation()
+        startTickLoop()
+    }
 
     override fun onInteraction(interaction: AvatarInteraction) {
         when (interaction) {
-            AvatarInteraction.SingleTap,
-            AvatarInteraction.DoubleTap,
-            -> handleTap()
-
+            AvatarInteraction.SingleTap -> handleTap(AvatarInteractionType.SINGLE_TAP)
+            AvatarInteraction.DoubleTap -> handleTap(AvatarInteractionType.DOUBLE_TAP)
             AvatarInteraction.DragStart -> handleDragStart()
-
             is AvatarInteraction.DragMove -> handleDragMove(
                 deltaX = interaction.deltaXNormalized,
                 deltaY = interaction.deltaYNormalized,
             )
-
             is AvatarInteraction.DragEnd -> handleDragEnd(
                 releasedX = interaction.releasedXNormalized,
                 releasedY = interaction.releasedYNormalized,
             )
-
             AvatarInteraction.Recall -> handleRecall()
-
             AvatarInteraction.HideAtEdge -> handleHideAtEdge()
         }
     }
 
+    override fun onRenderEvent(event: RenderEvent) {
+        when (event) {
+            is RenderEvent.AnimationFinished -> handleAnimationFinished(
+                actionId = event.actionId,
+                actionInstance = event.actionInstance,
+            )
+        }
+    }
+
     override fun updateScreenBounds(bounds: ScreenBounds) {
-        screenBounds = bounds
-        _uiState.update { state ->
+        synchronized(stateLock) {
+            screenBounds = bounds
+            val state = _uiState.value
             val physics = state.physics
             if (physics.visibilityMode == VisibilityMode.HIDDEN_EDGE || physics.isDragging) {
-                state
-            } else {
-                val clampedX = bounds.clampX(physics.normalizedX)
-                val clampedY = bounds.clampY(physics.normalizedY)
-                if (clampedX == physics.normalizedX && clampedY == physics.normalizedY) {
-                    state
-                } else {
-                    state.copy(
-                        physics = physics.copy(
-                            normalizedX = clampedX,
-                            normalizedY = clampedY,
-                        ),
-                    )
-                }
+                return
+            }
+            val clampedX = bounds.clampX(physics.normalizedX)
+            val clampedY = bounds.clampY(physics.normalizedY)
+            if (clampedX != physics.normalizedX || clampedY != physics.normalizedY) {
+                val nextPhysics = physics.copy(
+                    normalizedX = clampedX,
+                    normalizedY = clampedY,
+                )
+                val env = environmentProvider.environmentFlow.value
+                _uiState.value = state.copy(
+                    physics = nextPhysics,
+                    render = state.render.syncFrom(nextPhysics, env, overlayActiveFlow.value),
+                )
             }
         }
     }
@@ -86,78 +147,301 @@ class DefaultAvatarBehaviorEngine(
             AvatarRenderState.MIN_WIDTH_FRACTION,
             AvatarRenderState.MAX_WIDTH_FRACTION,
         )
-        _uiState.update { state ->
-            if (state.render.widthFraction == clamped) {
-                state
-            } else {
-                state.copy(render = state.render.copy(widthFraction = clamped))
+        synchronized(stateLock) {
+            val state = _uiState.value
+            if (state.physics.widthFraction != clamped || state.render.widthFraction != clamped) {
+                val nextPhysics = state.physics.copy(widthFraction = clamped)
+                val env = environmentProvider.environmentFlow.value
+                _uiState.value = state.copy(
+                    physics = nextPhysics,
+                    render = state.render.syncFrom(nextPhysics, env, overlayActiveFlow.value),
+                )
             }
         }
     }
 
-    private fun handleTap() {
-        val current = _uiState.value.physics
-        if (current.visibilityMode == VisibilityMode.HIDDEN_EDGE || current.isDragging) {
-            return
+    override fun setOverlayActive(active: Boolean) {
+        synchronized(stateLock) {
+            if (overlayActiveFlow.value == active) return
+            overlayActiveFlow.value = active
+            val env = environmentProvider.environmentFlow.value
+            val isSuspendedNow = env.shouldSuspendLoop || !active
+            if (lastSuspendedState && !isSuspendedNow) {
+                lastTickTimeMs = clock.monotonicTimeMs()
+            }
+            lastSuspendedState = isSuspendedNow
+            val state = _uiState.value
+            val syncedRender = state.render.syncFrom(state.physics, env, active)
+            if (syncedRender != state.render) {
+                _uiState.value = state.copy(render = syncedRender)
+            }
         }
+    }
 
-        reactionResetJob?.cancel()
-        _uiState.update { state ->
-            val nextPhysics = state.physics.copy(
-                activeBehavior = BehaviorId.TAP_REACTION,
-                elapsedInBehaviorMs = 0L,
-                targetDurationMs = TAP_REACTION_DURATION_MS,
-            )
-            state.copy(
-                physics = nextPhysics,
-                render = state.render.syncFrom(nextPhysics),
-            )
-        }
-
-        reactionResetJob = scope.launch {
-            delay(TAP_REACTION_DURATION_MS)
-            _uiState.update { state ->
-                val physics = state.physics
-                if (physics.activeBehavior != BehaviorId.TAP_REACTION || physics.isDragging) {
-                    state
-                } else {
-                    val nextPhysics = physics.copy(
-                        activeBehavior = BehaviorId.IDLE,
-                        elapsedInBehaviorMs = 0L,
-                        targetDurationMs = DEFAULT_IDLE_DURATION_MS,
-                    )
-                    state.copy(
-                        physics = nextPhysics,
-                        render = state.render.syncFrom(nextPhysics),
-                    )
+    private fun startEnvironmentObservation() {
+        environmentJob = scope.launch {
+            environmentProvider.environmentFlow.collect { snapshot ->
+                synchronized(stateLock) {
+                    val active = overlayActiveFlow.value
+                    val isSuspendedNow = snapshot.shouldSuspendLoop || !active
+                    if (lastSuspendedState && !isSuspendedNow) {
+                        lastTickTimeMs = clock.monotonicTimeMs()
+                    }
+                    lastSuspendedState = isSuspendedNow
+                    val state = _uiState.value
+                    val syncedRender = state.render.syncFrom(state.physics, snapshot, active)
+                    if (syncedRender != state.render) {
+                        _uiState.value = state.copy(render = syncedRender)
+                    }
                 }
             }
         }
     }
 
-    private fun handleDragStart() {
-        _uiState.update { state ->
-            val physics = state.physics
-            if (physics.visibilityMode == VisibilityMode.HIDDEN_EDGE) {
-                return@update state
+    private fun startTickLoop() {
+        tickJob = scope.launch {
+            while (isActive) {
+                val canRunNow = synchronized(stateLock) {
+                    val env = environmentProvider.environmentFlow.value
+                    overlayActiveFlow.value &&
+                        !env.shouldSuspendLoop &&
+                        _uiState.value.physics.visibilityMode == VisibilityMode.VISIBLE
+                }
+                if (!canRunNow) {
+                    combine(
+                        overlayActiveFlow,
+                        environmentProvider.environmentFlow,
+                        _uiState,
+                    ) { active, env, state ->
+                        active &&
+                            !env.shouldSuspendLoop &&
+                            state.physics.visibilityMode == VisibilityMode.VISIBLE
+                    }.first { it }
+                    synchronized(stateLock) {
+                        lastTickTimeMs = clock.monotonicTimeMs()
+                    }
+                }
+
+                delay(tickIntervalMs)
+                val now = clock.monotonicTimeMs()
+                stepTick(now)
             }
-            reactionResetJob?.cancel()
-            val nextPhysics = physics.copy(
-                activeBehavior = BehaviorId.DRAGGED,
-                isDragging = true,
-                velocityX = 0f,
+        }
+    }
+
+    private fun stepTick(nowMs: Long) {
+        synchronized(stateLock) {
+            val rawDelta = nowMs - lastTickTimeMs
+            lastTickTimeMs = nowMs
+            val deltaMs = rawDelta.coerceIn(0L, MAX_TICK_DELTA_MS)
+
+            val env = environmentProvider.environmentFlow.value
+            val active = overlayActiveFlow.value
+            val state = _uiState.value
+            val physics = state.physics
+            if (!active ||
+                env.shouldSuspendLoop ||
+                physics.visibilityMode == VisibilityMode.HIDDEN_EDGE ||
+                physics.isDragging
+            ) {
+                return
+            }
+
+            if (deltaMs <= 0L) return
+
+            val strategy = strategyMap[physics.activeBehavior]
+            val tickedPhysics = strategy?.onTick(deltaMs, physics, screenBounds) ?: physics
+            val nextElapsed = physics.elapsedInBehaviorMs + deltaMs
+
+            if (physics.activeBehavior == BehaviorId.IDLE || physics.activeBehavior == BehaviorId.WALK) {
+                awakeInactivityMs += deltaMs
+            }
+
+            val updatedPhysics = tickedPhysics.copy(elapsedInBehaviorMs = nextElapsed)
+            val shouldComplete = when (strategy?.completion) {
+                is CompletionPolicy.Timed -> nextElapsed >= updatedPhysics.targetDurationMs
+                is CompletionPolicy.OnAnimationEnd -> nextElapsed >= updatedPhysics.targetDurationMs
+                CompletionPolicy.UntilInterrupted, null -> false
+            }
+
+            val finalPhysics = if (shouldComplete) {
+                transitionOnCompletion(updatedPhysics, strategy, env)
+            } else {
+                updatedPhysics
+            }
+
+            _uiState.value = state.copy(
+                physics = finalPhysics,
+                render = state.render.syncFrom(finalPhysics, env, active),
             )
-            state.copy(
+        }
+    }
+
+    private fun handleTap(tapType: AvatarInteractionType) {
+        synchronized(stateLock) {
+            val env = environmentProvider.environmentFlow.value
+            val active = overlayActiveFlow.value
+            val state = _uiState.value
+            val physics = state.physics
+            if (!active ||
+                env.shouldSuspendLoop ||
+                physics.visibilityMode == VisibilityMode.HIDDEN_EDGE ||
+                physics.isDragging
+            ) {
+                return
+            }
+
+            val activeStrategy = strategyMap[physics.activeBehavior]
+            if (activeStrategy != null && tapType !in activeStrategy.interruptibleBy) {
+                return
+            }
+
+            awakeInactivityMs = 0L
+
+            val targetBehavior = when {
+                physics.activeBehavior == BehaviorId.SLEEP -> BehaviorId.GET_UP
+                tapType == AvatarInteractionType.DOUBLE_TAP -> BehaviorId.ROLL_OVER
+                else -> BehaviorId.TAP_REACTION
+            }
+
+            val nextPhysics = createBehaviorPhysics(
+                base = physics,
+                behaviorId = targetBehavior,
+                incrementInstance = true,
+            )
+            _uiState.value = state.copy(
                 physics = nextPhysics,
-                render = state.render.syncFrom(nextPhysics),
+                render = state.render.syncFrom(nextPhysics, env, active),
+            )
+        }
+    }
+
+    private fun handleAnimationFinished(actionId: BehaviorId, actionInstance: Long) {
+        synchronized(stateLock) {
+            val env = environmentProvider.environmentFlow.value
+            val active = overlayActiveFlow.value
+            val state = _uiState.value
+            val physics = state.physics
+            if (physics.visibilityMode == VisibilityMode.HIDDEN_EDGE || physics.isDragging) {
+                return
+            }
+            if (physics.activeBehavior != actionId || physics.actionInstance != actionInstance) {
+                return
+            }
+            val strategy = strategyMap[physics.activeBehavior] ?: return
+            if (strategy.completion !is CompletionPolicy.OnAnimationEnd) {
+                return
+            }
+
+            val nextPhysics = transitionOnCompletion(physics, strategy, env)
+            _uiState.value = state.copy(
+                physics = nextPhysics,
+                render = state.render.syncFrom(nextPhysics, env, active),
+            )
+        }
+    }
+
+    private fun transitionOnCompletion(
+        currentPhysics: AvatarPhysicsState,
+        completedStrategy: DogBehaviorStrategy?,
+        env: EnvironmentSnapshot,
+    ): AvatarPhysicsState {
+        if (completedStrategy?.id == BehaviorId.GET_UP) {
+            awakeInactivityMs = 0L
+        }
+
+        val explicitNext = completedStrategy?.nextBehavior(env)
+        val lieDownStrategy = strategyMap[BehaviorId.LIE_DOWN]
+        val nextBehaviorId = when {
+            explicitNext != null && strategyMap.containsKey(explicitNext) -> explicitNext
+            awakeInactivityMs >= inactivityRestThresholdMs &&
+                lieDownStrategy != null &&
+                lieDownStrategy.canExecute(env) -> {
+                awakeInactivityMs = 0L
+                BehaviorId.LIE_DOWN
+            }
+            else -> selectWeightedBehavior(env, currentPhysics.activeBehavior)
+        }
+
+        val nextFacing = if (nextBehaviorId == BehaviorId.WALK) {
+            chooseWalkFacingDirection(currentPhysics)
+        } else {
+            currentPhysics.facingDirection
+        }
+
+        return createBehaviorPhysics(
+            base = currentPhysics.copy(facingDirection = nextFacing),
+            behaviorId = nextBehaviorId,
+            incrementInstance = true,
+        )
+    }
+
+    private fun chooseWalkFacingDirection(physics: AvatarPhysicsState): Direction = when {
+        physics.normalizedX <= screenBounds.minX + WALK_EDGE_MARGIN -> Direction.RIGHT
+        physics.normalizedX >= screenBounds.maxX - WALK_EDGE_MARGIN -> Direction.LEFT
+        else -> if (random.nextBoolean()) Direction.RIGHT else Direction.LEFT
+    }
+
+    private fun selectWeightedBehavior(
+        context: EnvironmentSnapshot,
+        currentBehavior: BehaviorId,
+    ): BehaviorId {
+        val candidates = strategyMap.values.filter { strategy ->
+            strategy.baseWeight > 0 && strategy.canExecute(context)
+        }
+        if (candidates.isEmpty()) {
+            return BehaviorId.IDLE
+        }
+        val totalWeight = candidates.sumOf { it.baseWeight }
+        if (totalWeight <= 0) {
+            return BehaviorId.IDLE
+        }
+
+        var roll = random.nextInt(totalWeight)
+        for (candidate in candidates) {
+            if (roll < candidate.baseWeight) {
+                return candidate.id
+            }
+            roll -= candidate.baseWeight
+        }
+        return candidates.lastOrNull()?.id ?: currentBehavior
+    }
+
+    private fun handleDragStart() {
+        synchronized(stateLock) {
+            val env = environmentProvider.environmentFlow.value
+            val active = overlayActiveFlow.value
+            val state = _uiState.value
+            val physics = state.physics
+            if (!active ||
+                !env.isScreenOn ||
+                physics.visibilityMode == VisibilityMode.HIDDEN_EDGE ||
+                physics.isDragging
+            ) {
+                return
+            }
+            val activeStrategy = strategyMap[physics.activeBehavior]
+            if (activeStrategy != null && AvatarInteractionType.DRAG !in activeStrategy.interruptibleBy) {
+                return
+            }
+            awakeInactivityMs = 0L
+            val nextPhysics = createBehaviorPhysics(
+                base = physics.copy(isDragging = true, velocityX = 0f),
+                behaviorId = BehaviorId.DRAGGED,
+                incrementInstance = true,
+            )
+            _uiState.value = state.copy(
+                physics = nextPhysics,
+                render = state.render.syncFrom(nextPhysics, env, active),
             )
         }
     }
 
     private fun handleDragMove(deltaX: Float, deltaY: Float) {
-        _uiState.update { state ->
+        synchronized(stateLock) {
+            val state = _uiState.value
             val physics = state.physics
-            if (!physics.isDragging) return@update state
+            if (!physics.isDragging) return
 
             val nextX = (physics.normalizedX + deltaX).coerceIn(-0.35f, 1.35f)
             val nextY = screenBounds.clampY(physics.normalizedY + deltaY)
@@ -172,74 +456,92 @@ class DefaultAvatarBehaviorEngine(
                 normalizedY = nextY,
                 facingDirection = nextFacing,
             )
-            state.copy(
+            val env = environmentProvider.environmentFlow.value
+            _uiState.value = state.copy(
                 physics = nextPhysics,
-                render = state.render.syncFrom(nextPhysics),
+                render = state.render.syncFrom(nextPhysics, env, overlayActiveFlow.value),
             )
         }
     }
 
     private fun handleDragEnd(releasedX: Float, releasedY: Float) {
-        _uiState.update { state ->
+        synchronized(stateLock) {
+            val state = _uiState.value
             val physics = state.physics
-            if (!physics.isDragging) return@update state
+            if (!physics.isDragging) return
+
+            awakeInactivityMs = 0L
             val effectiveX = if (releasedX.isFinite()) releasedX else physics.normalizedX
             val effectiveY = if (releasedY.isFinite()) releasedY else physics.normalizedY
             val dismissEdge = screenBounds.detectDismissEdge(effectiveX)
 
             val nextPhysics = if (dismissEdge != null) {
-                physics.copy(
-                    normalizedX = hiddenXFor(dismissEdge),
-                    normalizedY = screenBounds.clampY(effectiveY),
-                    facingDirection = dismissEdge,
-                    activeBehavior = BehaviorId.EDGE_HIDE,
-                    visibilityMode = VisibilityMode.HIDDEN_EDGE,
-                    hiddenEdgeSide = dismissEdge,
-                    isDragging = false,
+                createBehaviorPhysics(
+                    base = physics.copy(
+                        normalizedX = hiddenXFor(dismissEdge),
+                        normalizedY = screenBounds.clampY(effectiveY),
+                        facingDirection = dismissEdge,
+                        visibilityMode = VisibilityMode.HIDDEN_EDGE,
+                        hiddenEdgeSide = dismissEdge,
+                        isDragging = false,
+                        velocityX = 0f,
+                    ),
+                    behaviorId = BehaviorId.EDGE_HIDE,
+                    incrementInstance = true,
                 )
             } else {
-                physics.copy(
-                    normalizedX = screenBounds.clampX(effectiveX),
-                    normalizedY = screenBounds.clampY(effectiveY),
-                    activeBehavior = BehaviorId.IDLE,
-                    visibilityMode = VisibilityMode.VISIBLE,
-                    hiddenEdgeSide = null,
-                    isDragging = false,
+                createBehaviorPhysics(
+                    base = physics.copy(
+                        normalizedX = screenBounds.clampX(effectiveX),
+                        normalizedY = screenBounds.clampY(effectiveY),
+                        visibilityMode = VisibilityMode.VISIBLE,
+                        hiddenEdgeSide = null,
+                        isDragging = false,
+                        velocityX = 0f,
+                    ),
+                    behaviorId = BehaviorId.IDLE,
+                    incrementInstance = true,
                 )
             }
 
-            state.copy(
+            val env = environmentProvider.environmentFlow.value
+            _uiState.value = state.copy(
                 physics = nextPhysics,
-                render = state.render.syncFrom(nextPhysics),
+                render = state.render.syncFrom(nextPhysics, env, overlayActiveFlow.value),
             )
         }
     }
 
     private fun handleHideAtEdge() {
-        reactionResetJob?.cancel()
-        _uiState.update { state ->
+        synchronized(stateLock) {
+            val state = _uiState.value
             val physics = state.physics
-            if (physics.visibilityMode == VisibilityMode.HIDDEN_EDGE) return@update state
+            if (physics.visibilityMode == VisibilityMode.HIDDEN_EDGE) return
 
             val nearestEdge = if (physics.normalizedX <= 0.5f) Direction.LEFT else Direction.RIGHT
-            val nextPhysics = physics.copy(
-                normalizedX = hiddenXFor(nearestEdge),
-                facingDirection = nearestEdge,
-                activeBehavior = BehaviorId.EDGE_HIDE,
-                visibilityMode = VisibilityMode.HIDDEN_EDGE,
-                hiddenEdgeSide = nearestEdge,
-                isDragging = false,
+            val nextPhysics = createBehaviorPhysics(
+                base = physics.copy(
+                    normalizedX = hiddenXFor(nearestEdge),
+                    facingDirection = nearestEdge,
+                    visibilityMode = VisibilityMode.HIDDEN_EDGE,
+                    hiddenEdgeSide = nearestEdge,
+                    isDragging = false,
+                    velocityX = 0f,
+                ),
+                behaviorId = BehaviorId.EDGE_HIDE,
+                incrementInstance = true,
             )
-            state.copy(
+            val env = environmentProvider.environmentFlow.value
+            _uiState.value = state.copy(
                 physics = nextPhysics,
-                render = state.render.syncFrom(nextPhysics),
+                render = state.render.syncFrom(nextPhysics, env, overlayActiveFlow.value),
             )
         }
     }
 
     private fun handleRecall() {
-        reactionResetJob?.cancel()
-        _uiState.update { state ->
+        synchronized(stateLock) {
+            val state = _uiState.value
             val physics = state.physics
             val edge = physics.hiddenEdgeSide
             val restoredX = when (edge) {
@@ -248,28 +550,69 @@ class DefaultAvatarBehaviorEngine(
                 null -> screenBounds.clampX(physics.normalizedX)
             }
             val restoredFacing = edge?.opposite() ?: physics.facingDirection
+            awakeInactivityMs = 0L
+            lastTickTimeMs = clock.monotonicTimeMs()
 
-            val nextPhysics = physics.copy(
-                normalizedX = restoredX,
-                normalizedY = screenBounds.clampY(physics.normalizedY),
-                facingDirection = restoredFacing,
-                activeBehavior = BehaviorId.IDLE,
-                visibilityMode = VisibilityMode.VISIBLE,
-                hiddenEdgeSide = null,
-                isDragging = false,
+            val nextPhysics = createBehaviorPhysics(
+                base = physics.copy(
+                    normalizedX = restoredX,
+                    normalizedY = screenBounds.clampY(physics.normalizedY),
+                    facingDirection = restoredFacing,
+                    visibilityMode = VisibilityMode.VISIBLE,
+                    hiddenEdgeSide = null,
+                    isDragging = false,
+                    velocityX = 0f,
+                ),
+                behaviorId = BehaviorId.IDLE,
+                incrementInstance = true,
             )
-            state.copy(
+            val env = environmentProvider.environmentFlow.value
+            _uiState.value = state.copy(
                 physics = nextPhysics,
-                render = state.render.syncFrom(nextPhysics),
+                render = state.render.syncFrom(nextPhysics, env, overlayActiveFlow.value),
             )
         }
     }
 
-    private fun AvatarRenderState.syncFrom(physics: AvatarPhysicsState): AvatarRenderState = copy(
+    private fun createBehaviorPhysics(
+        base: AvatarPhysicsState,
+        behaviorId: BehaviorId,
+        incrementInstance: Boolean,
+    ): AvatarPhysicsState {
+        val strategy = strategyMap[behaviorId]
+        val targetDurationMs = when (val policy = strategy?.completion) {
+            is CompletionPolicy.Timed -> sampleDuration(policy.durationRangeMs)
+            is CompletionPolicy.OnAnimationEnd -> policy.safetyTimeoutMs
+            CompletionPolicy.UntilInterrupted, null -> 0L
+        }
+        val nextInstance = if (incrementInstance) base.actionInstance + 1L else base.actionInstance
+        return base.copy(
+            activeBehavior = behaviorId,
+            actionInstance = nextInstance,
+            elapsedInBehaviorMs = 0L,
+            targetDurationMs = targetDurationMs,
+            velocityX = if (behaviorId == BehaviorId.WALK) base.velocityX else 0f,
+        )
+    }
+
+    private fun sampleDuration(range: LongRange): Long {
+        if (range.first >= range.last) return range.first.coerceAtLeast(0L)
+        return random.nextLong(range.first, range.last + 1L).coerceAtLeast(0L)
+    }
+
+    private fun AvatarRenderState.syncFrom(
+        physics: AvatarPhysicsState,
+        env: EnvironmentSnapshot,
+        isOverlayActive: Boolean,
+    ): AvatarRenderState = copy(
         actionId = physics.activeBehavior,
+        actionInstance = physics.actionInstance,
         facingDirection = physics.facingDirection,
+        widthFraction = physics.widthFraction,
         visibilityMode = physics.visibilityMode,
-        isAnimating = physics.visibilityMode == VisibilityMode.VISIBLE,
+        isAnimating = isOverlayActive &&
+            physics.visibilityMode == VisibilityMode.VISIBLE &&
+            !env.shouldSuspendLoop,
         isDragging = physics.isDragging,
     )
 
@@ -279,9 +622,11 @@ class DefaultAvatarBehaviorEngine(
     }
 
     companion object {
-        const val TAP_REACTION_DURATION_MS = 1_500L
-        const val DEFAULT_IDLE_DURATION_MS = 3_000L
+        const val DEFAULT_TICK_INTERVAL_MS = 33L
+        const val DEFAULT_INACTIVITY_REST_THRESHOLD_MS = 45_000L
+        private const val MAX_TICK_DELTA_MS = 250L
         private const val FACING_DEADZONE = 0.001f
         private const val RECALL_EDGE_OFFSET = 0.04f
+        private const val WALK_EDGE_MARGIN = 0.02f
     }
 }

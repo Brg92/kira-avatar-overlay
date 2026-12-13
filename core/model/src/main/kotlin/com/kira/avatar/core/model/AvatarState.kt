@@ -57,7 +57,9 @@ data class AvatarPhysicsState(
     val normalizedY: Float = 0.85f,
     val velocityX: Float = 0f,
     val facingDirection: Direction = Direction.RIGHT,
+    val widthFraction: Float = AvatarRenderState.DEFAULT_WIDTH_FRACTION,
     val activeBehavior: BehaviorId = BehaviorId.IDLE,
+    val actionInstance: Long = 0L,
     val elapsedInBehaviorMs: Long = 0L,
     val targetDurationMs: Long = 3_000L,
     val visibilityMode: VisibilityMode = VisibilityMode.VISIBLE,
@@ -65,6 +67,10 @@ data class AvatarPhysicsState(
     val isDragging: Boolean = false,
 ) {
     init {
+        require(widthFraction in AvatarRenderState.MIN_WIDTH_FRACTION..AvatarRenderState.MAX_WIDTH_FRACTION) {
+            "widthFraction ($widthFraction) must be in ${AvatarRenderState.MIN_WIDTH_FRACTION}..${AvatarRenderState.MAX_WIDTH_FRACTION}."
+        }
+        require(actionInstance >= 0L) { "actionInstance must be non-negative." }
         require(elapsedInBehaviorMs >= 0L) { "elapsedInBehaviorMs must be non-negative." }
         require(targetDurationMs >= 0L) { "targetDurationMs must be non-negative." }
     }
@@ -75,6 +81,8 @@ data class AvatarPhysicsState(
  */
 data class AvatarRenderState(
     val actionId: BehaviorId = BehaviorId.IDLE,
+    /** Incremented each time the engine (re)starts an action, so the same ONCE action can be replayed. */
+    val actionInstance: Long = 0L,
     val facingDirection: Direction = Direction.RIGHT,
     val widthFraction: Float = DEFAULT_WIDTH_FRACTION,
     val visibilityMode: VisibilityMode = VisibilityMode.VISIBLE,
