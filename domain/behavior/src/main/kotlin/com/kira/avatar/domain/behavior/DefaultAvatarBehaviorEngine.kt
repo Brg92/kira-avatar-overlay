@@ -13,6 +13,7 @@ import com.kira.avatar.core.model.ScreenBounds
 import com.kira.avatar.core.model.VisibilityMode
 import com.kira.avatar.domain.environment.EnvironmentContextProvider
 import com.kira.avatar.domain.environment.EnvironmentSnapshot
+import com.kira.avatar.domain.environment.TimeBand
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -352,9 +353,10 @@ class DefaultAvatarBehaviorEngine(
 
         val explicitNext = completedStrategy?.nextBehavior(env)
         val lieDownStrategy = strategyMap[BehaviorId.LIE_DOWN]
+        val restThresholdMs = effectiveInactivityRestThresholdMs(env)
         val nextBehaviorId = when {
             explicitNext != null && strategyMap.containsKey(explicitNext) -> explicitNext
-            awakeInactivityMs >= inactivityRestThresholdMs &&
+            awakeInactivityMs >= restThresholdMs &&
                 lieDownStrategy != null &&
                 lieDownStrategy.canExecute(env) -> {
                 awakeInactivityMs = 0L
@@ -382,29 +384,43 @@ class DefaultAvatarBehaviorEngine(
         else -> if (random.nextBoolean()) Direction.RIGHT else Direction.LEFT
     }
 
+    private fun effectiveInactivityRestThresholdMs(context: EnvironmentSnapshot): Long {
+        val timeMultiplier = when (context.timeOfDay) {
+            TimeBand.MORNING, TimeBand.DAY -> 1.0
+            TimeBand.EVENING -> 0.75
+            TimeBand.NIGHT -> 0.5
+        }
+        val chargingMultiplier = if (context.isDeviceCharging) 0.8 else 1.0
+        val minThreshold = inactivityRestThresholdMs.coerceAtMost(1_000L).coerceAtLeast(1L)
+        return (inactivityRestThresholdMs * timeMultiplier * chargingMultiplier)
+            .toLong()
+            .coerceAtLeast(minThreshold)
+    }
+
     private fun selectWeightedBehavior(
         context: EnvironmentSnapshot,
         currentBehavior: BehaviorId,
     ): BehaviorId {
-        val candidates = strategyMap.values.filter { strategy ->
-            strategy.baseWeight > 0 && strategy.canExecute(context)
-        }
-        if (candidates.isEmpty()) {
+        val weightedCandidates = strategyMap.values
+            .filter { it.canExecute(context) }
+            .map { strategy -> strategy to strategy.effectiveWeight(context) }
+            .filter { (_, weight) -> weight > 0 }
+        if (weightedCandidates.isEmpty()) {
             return BehaviorId.IDLE
         }
-        val totalWeight = candidates.sumOf { it.baseWeight }
+        val totalWeight = weightedCandidates.sumOf { (_, weight) -> weight }
         if (totalWeight <= 0) {
             return BehaviorId.IDLE
         }
 
         var roll = random.nextInt(totalWeight)
-        for (candidate in candidates) {
-            if (roll < candidate.baseWeight) {
+        for ((candidate, weight) in weightedCandidates) {
+            if (roll < weight) {
                 return candidate.id
             }
-            roll -= candidate.baseWeight
+            roll -= weight
         }
-        return candidates.lastOrNull()?.id ?: currentBehavior
+        return weightedCandidates.lastOrNull()?.first?.id ?: currentBehavior
     }
 
     private fun handleDragStart() {

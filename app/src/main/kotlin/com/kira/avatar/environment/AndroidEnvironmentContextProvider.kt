@@ -47,6 +47,7 @@ class AndroidEnvironmentContextProvider @Inject constructor(
                 )
                 Intent.ACTION_POWER_CONNECTED -> current.copy(isDeviceCharging = true)
                 Intent.ACTION_POWER_DISCONNECTED -> current.copy(isDeviceCharging = false)
+                Intent.ACTION_TIME_TICK,
                 Intent.ACTION_TIME_CHANGED,
                 Intent.ACTION_TIMEZONE_CHANGED,
                 -> current.copy(timeOfDay = currentTimeBand())
@@ -65,6 +66,7 @@ class AndroidEnvironmentContextProvider @Inject constructor(
             addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }

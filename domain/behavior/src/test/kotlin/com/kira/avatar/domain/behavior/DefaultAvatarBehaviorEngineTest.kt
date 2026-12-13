@@ -10,6 +10,7 @@ import com.kira.avatar.core.model.RenderEvent
 import com.kira.avatar.core.model.ScreenBounds
 import com.kira.avatar.core.model.VisibilityMode
 import com.kira.avatar.domain.environment.EnvironmentSnapshot
+import com.kira.avatar.domain.environment.TimeBand
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -504,5 +505,31 @@ class DefaultAvatarBehaviorEngineTest {
         runCurrent()
         assertThat(engine.uiState.value.render.actionId).isEqualTo(BehaviorId.WALK)
         assertThat(engine.uiState.value.physics.normalizedX).isNotEqualTo(startX)
+    }
+
+    @Test
+    fun contextualRestThreshold_triggersLieDownEarlierAtNight() = runTest {
+        val envProvider = StaticEnvironmentContextProvider(
+            EnvironmentSnapshot(timeOfDay = TimeBand.NIGHT),
+        )
+        val strategies = listOf(
+            IdleBehaviorStrategy(baseWeight = 100, durationRangeMs = 3_000L..3_000L),
+            WalkBehaviorStrategy(baseWeight = 0, durationRangeMs = 3_000L..3_000L),
+            LieDownBehaviorStrategy(),
+            SleepBehaviorStrategy(),
+            GetUpBehaviorStrategy(),
+            DraggedBehaviorStrategy(),
+            EdgeHideBehaviorStrategy(),
+        )
+        val engine = createEngine(
+            environmentProvider = envProvider,
+            strategies = strategies,
+            tickIntervalMs = 100L,
+            inactivityRestThresholdMs = 5_000L, // Night halves this to 2_500ms -> triggers at 3_000ms idle completion.
+        )
+
+        advanceTimeBy(3_100L)
+        runCurrent()
+        assertThat(engine.uiState.value.render.actionId).isEqualTo(BehaviorId.LIE_DOWN)
     }
 }

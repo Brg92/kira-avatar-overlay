@@ -66,6 +66,12 @@ interface DogBehaviorStrategy {
     fun canExecute(context: EnvironmentSnapshot): Boolean
 
     /**
+     * Context-adjusted selection weight for autonomous behavior picking.
+     * Defaults to [baseWeight] (coerced to non-negative).
+     */
+    fun effectiveWeight(context: EnvironmentSnapshot): Int = baseWeight.coerceAtLeast(0)
+
+    /**
      * Behavior that follows when this one completes. `null` returns to weighted random selection.
      */
     fun nextBehavior(context: EnvironmentSnapshot): BehaviorId? = null

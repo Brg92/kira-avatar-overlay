@@ -7,6 +7,7 @@ import com.kira.avatar.core.model.BehaviorId
 import com.kira.avatar.core.model.Direction
 import com.kira.avatar.core.model.ScreenBounds
 import com.kira.avatar.domain.environment.EnvironmentSnapshot
+import com.kira.avatar.domain.environment.TimeBand
 import org.junit.Test
 
 class KiraBehaviorStrategiesTest {
@@ -88,5 +89,20 @@ class KiraBehaviorStrategiesTest {
         // 0.6 * 0.12 = 0.072; 0.6 * 0.30 = 0.180
         assertThat(smallNext.normalizedX - smallState.normalizedX).isWithin(0.0001f).of(0.072f)
         assertThat(largeNext.normalizedX - largeState.normalizedX).isWithin(0.0001f).of(0.180f)
+    }
+
+    @Test
+    fun contextualWeights_favorIdleAtNightAndCharging_andFavorWalkInMorning() {
+        val idle = IdleBehaviorStrategy()
+        val walk = WalkBehaviorStrategy()
+
+        val morning = EnvironmentSnapshot(timeOfDay = TimeBand.MORNING)
+        val day = EnvironmentSnapshot(timeOfDay = TimeBand.DAY)
+        val nightCharging = EnvironmentSnapshot(timeOfDay = TimeBand.NIGHT, isDeviceCharging = true)
+
+        assertThat(walk.effectiveWeight(morning)).isGreaterThan(idle.effectiveWeight(morning))
+        assertThat(idle.effectiveWeight(nightCharging)).isGreaterThan(idle.effectiveWeight(day))
+        assertThat(walk.effectiveWeight(nightCharging)).isLessThan(walk.effectiveWeight(day))
+        assertThat(idle.effectiveWeight(nightCharging)).isGreaterThan(walk.effectiveWeight(nightCharging))
     }
 }
