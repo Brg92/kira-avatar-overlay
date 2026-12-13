@@ -114,4 +114,9 @@ For detailed architectural diagrams, transition rules, and asset provenance, see
 
 ## License
 
-This project is licensed under the MIT License — see [`LICENSE`](LICENSE) for details.
+This project uses two licenses:
+
+- **Source code** — MIT License, see [`LICENSE`](LICENSE). This covers all code, build files, documentation, and `app/src/main/assets/kira/manifest.json`.
+- **Kira assets** — All rights reserved, see [`LICENSE-ASSETS`](LICENSE-ASSETS). This covers the dog's image frames (`app/src/main/assets/kira/**/*.webp`), the source footage they come from, and Kira's likeness. They are **not** MIT-licensed.
+
+To reuse the code with another character, replace the frames in `app/src/main/assets/kira/` with your own and update `manifest.json`.
